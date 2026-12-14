@@ -44,6 +44,34 @@ export interface Business {
   created_at: string;
 }
 
+export interface ProfileImprovement {
+  area: string;
+  priority: 'high' | 'medium' | 'low';
+  recommendation: string;
+}
+
+export interface ProfileTopicSuggestion {
+  topic: string;
+  format: ContentFormat;
+  hook: string;
+  reason: string;
+}
+
+export interface ProfileAudit {
+  profile_score: number;
+  score_label: 'Needs Work' | 'Good' | 'Strong' | 'Excellent';
+  strengths: string[];
+  improvements_needed: ProfileImprovement[];
+  suggested_bio: string;
+  suggested_topics: ProfileTopicSuggestion[];
+  metrics_snapshot?: {
+    followers_count?: number;
+    media_count?: number;
+    biography?: string;
+    category?: string;
+  };
+}
+
 export interface SocialAccount {
   id: string;
   user_id: string;
@@ -54,6 +82,8 @@ export interface SocialAccount {
   encrypted_access_token?: string | null;
   token_expires_at: string | null;
   status: 'connected' | 'expired' | 'revoked' | 'disconnected';
+  profile_audit?: ProfileAudit | null;
+  last_audited_at?: string | null;
   created_at: string;
 }
 

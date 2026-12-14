@@ -5,9 +5,11 @@ import {
   exchangeLongLivedToken,
   exchangeMetaCode,
   fetchConnectedMetaAccounts,
+  fetchMetaProfileDetails,
 } from '@/lib/meta/client';
 import { encryptToken, verifyOAuthState } from '@/lib/security/encryption';
-import { SocialAccount } from '@/types/database';
+import { analyzeSocialProfile } from '@/services/ai/profile-audit-agent';
+import { Business, SocialAccount } from '@/types/database';
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -31,10 +33,35 @@ export async function GET(request: NextRequest) {
 
     const accounts = await fetchConnectedMetaAccounts(longToken.access_token);
     const col = await getCollection<SocialAccount>('social_accounts');
+    const bizCol = await getCollection<Business>('businesses');
+    const business = statePayload.businessId
+      ? await bizCol.findOne({ id: statePayload.businessId, user_id: statePayload.userId })
+      : await bizCol.findOne({ user_id: statePayload.userId }, { sort: { created_at: -1 } });
+
     const now = new Date().toISOString();
 
     for (const acc of accounts) {
       const encrypted = encryptToken(acc.access_token);
+
+      // Automatically run Profile Audit & Topic Suggestions when linking
+      let profileAudit = null;
+      let lastAuditedAt = null;
+      if (process.env.OPENAI_API_KEY) {
+        try {
+          const snapshot = await fetchMetaProfileDetails(
+            acc.platform,
+            acc.account_id,
+            acc.access_token,
+            acc.account_name
+          );
+          const { audit } = await analyzeSocialProfile({ snapshot, business });
+          profileAudit = audit;
+          lastAuditedAt = now;
+        } catch {
+          // Non-blocking: user can also run/refresh audit from Social Accounts page
+        }
+      }
+
       await col.updateOne(
         {
           user_id: statePayload.userId,
@@ -43,11 +70,12 @@ export async function GET(request: NextRequest) {
         },
         {
           $set: {
-            business_id: statePayload.businessId || null,
+            business_id: statePayload.businessId || business?.id || null,
             account_name: acc.account_name,
             encrypted_access_token: encrypted,
             token_expires_at: expiresAt,
             status: 'connected',
+            ...(profileAudit ? { profile_audit: profileAudit, last_audited_at: lastAuditedAt } : {}),
           },
           $setOnInsert: {
             id: crypto.randomUUID(),

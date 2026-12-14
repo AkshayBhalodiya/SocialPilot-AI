@@ -278,3 +278,110 @@ export async function fetchMetaPostInsights(
 
   return result;
 }
+
+export interface MetaProfileSnapshot {
+  platform: SocialPlatform;
+  account_id: string;
+  account_name: string;
+  biography?: string;
+  website?: string;
+  category?: string;
+  followers_count?: number;
+  follows_count?: number;
+  media_count?: number;
+  recent_captions: string[];
+}
+
+/**
+ * Fetches live Instagram Business or Facebook Page profile info & recent captions
+ * for AI Profile Audit and Topic Suggestions.
+ */
+export async function fetchMetaProfileDetails(
+  platform: SocialPlatform,
+  accountId: string,
+  accessToken: string,
+  fallbackName?: string
+): Promise<MetaProfileSnapshot> {
+  if (platform === 'instagram') {
+    const profileParams = new URLSearchParams({
+      fields: 'id,username,name,biography,website,followers_count,follows_count,media_count',
+      access_token: accessToken,
+    });
+    const mediaParams = new URLSearchParams({
+      fields: 'caption,media_type,like_count,comments_count',
+      limit: '10',
+      access_token: accessToken,
+    });
+
+    const [profileRes, mediaRes] = await Promise.all([
+      fetch(`${GRAPH_BASE}/${accountId}?${profileParams.toString()}`),
+      fetch(`${GRAPH_BASE}/${accountId}/media?${mediaParams.toString()}`),
+    ]);
+
+    const profileData = await profileRes.json().catch(() => ({}));
+    const mediaData = await mediaRes.json().catch(() => ({}));
+
+    const captions: string[] = Array.isArray(mediaData?.data)
+      ? mediaData.data
+          .map((m: { caption?: string }) => m.caption)
+          .filter((c: unknown): c is string => typeof c === 'string' && c.trim().length > 0)
+      : [];
+
+    return {
+      platform,
+      account_id: accountId,
+      account_name: String(profileData.username || profileData.name || fallbackName || accountId),
+      biography: profileData.biography ? String(profileData.biography) : undefined,
+      website: profileData.website ? String(profileData.website) : undefined,
+      followers_count:
+        typeof profileData.followers_count === 'number' ? profileData.followers_count : undefined,
+      follows_count:
+        typeof profileData.follows_count === 'number' ? profileData.follows_count : undefined,
+      media_count:
+        typeof profileData.media_count === 'number' ? profileData.media_count : undefined,
+      recent_captions: captions,
+    };
+  }
+
+  // Facebook Page
+  const pageParams = new URLSearchParams({
+    fields: 'id,name,about,category,fan_count,followers_count,website',
+    access_token: accessToken,
+  });
+  const postsParams = new URLSearchParams({
+    fields: 'message,created_time',
+    limit: '10',
+    access_token: accessToken,
+  });
+
+  const [pageRes, postsRes] = await Promise.all([
+    fetch(`${GRAPH_BASE}/${accountId}?${pageParams.toString()}`),
+    fetch(`${GRAPH_BASE}/${accountId}/posts?${postsParams.toString()}`),
+  ]);
+
+  const pageData = await pageRes.json().catch(() => ({}));
+  const postsData = await postsRes.json().catch(() => ({}));
+
+  const captions: string[] = Array.isArray(postsData?.data)
+    ? postsData.data
+        .map((p: { message?: string }) => p.message)
+        .filter((m: unknown): m is string => typeof m === 'string' && m.trim().length > 0)
+    : [];
+
+  return {
+    platform,
+    account_id: accountId,
+    account_name: String(pageData.name || fallbackName || accountId),
+    biography: pageData.about ? String(pageData.about) : undefined,
+    category: pageData.category ? String(pageData.category) : undefined,
+    website: pageData.website ? String(pageData.website) : undefined,
+    followers_count:
+      typeof pageData.followers_count === 'number'
+        ? pageData.followers_count
+        : typeof pageData.fan_count === 'number'
+          ? pageData.fan_count
+          : undefined,
+    media_count: captions.length,
+    recent_captions: captions,
+  };
+}
