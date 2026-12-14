@@ -7,11 +7,12 @@ import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-respo
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import { checkPlanAllowance } from '@/lib/security/subscription-guard';
 import { renderAndStoreReelVideo } from '@/services/video/video-service';
-import { ContentPost } from '@/types/database';
+import { Business, ContentPost } from '@/types/database';
 
 const videoSchema = z.object({
   post_id: z.string().min(1, 'Post ID is required'),
   brand_name: z.string().min(1).max(100).default('SocialPilot'),
+  include_voiceover: z.boolean().optional().default(true),
   script: z.object({
     title: z.string(),
     hook: z.string(),
@@ -61,11 +62,20 @@ export async function POST(request: NextRequest) {
       return jsonError('NOT_FOUND', 'Post not found', 404);
     }
 
+    let brandLogoUrl: string | null = null;
+    if (post.business_id) {
+      const bizCol = await getCollection<Business>('businesses');
+      const biz = await bizCol.findOne({ id: post.business_id, user_id: user.id });
+      brandLogoUrl = biz?.brand_kit?.logo_url || null;
+    }
+
     const { asset, signedUrl } = await renderAndStoreReelVideo({
       userId: user.id,
       postId: post.id,
       script: parsed.script,
       brandName: parsed.brand_name,
+      includeVoiceover: parsed.include_voiceover,
+      brandLogoUrl,
     });
 
     const usageCol = await getCollection('usage_logs');

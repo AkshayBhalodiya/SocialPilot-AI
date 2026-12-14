@@ -2,6 +2,10 @@ import { NextRequest } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/auth/session';
 import { getCollection } from '@/lib/db/mongodb';
 import { buildMetaOAuthUrl } from '@/lib/meta/client';
+import {
+  buildLinkedInOAuthUrl,
+  buildYouTubeOAuthUrl,
+} from '@/lib/platforms/additional-platforms';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { signOAuthState } from '@/lib/security/encryption';
 import { SocialAccount } from '@/types/database';
@@ -36,12 +40,18 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
+    const provider = typeof body.provider === 'string' ? body.provider : 'meta';
     const state = signOAuthState({
       userId: user.id,
       businessId: typeof body.business_id === 'string' ? body.business_id : undefined,
     });
 
-    const authUrl = buildMetaOAuthUrl(state);
+    const authUrl =
+      provider === 'linkedin'
+        ? buildLinkedInOAuthUrl(state)
+        : provider === 'youtube'
+          ? buildYouTubeOAuthUrl(state)
+          : buildMetaOAuthUrl(state);
     return jsonSuccess({ auth_url: authUrl });
   } catch (err) {
     return handleApiError(err);

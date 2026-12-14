@@ -6,19 +6,36 @@ import path from 'path';
 import { promisify } from 'util';
 import { getCollection } from '@/lib/db/mongodb';
 import { createSignedMediaUrl, uploadMediaToGridFS } from '@/lib/media/storage';
-import { generateImageBuffer } from '@/lib/openai/client';
+import { generateImageBuffer, getOpenAIClient } from '@/lib/openai/client';
 import { MediaAsset, VideoScript } from '@/types/database';
 
 const execFileAsync = promisify(execFile);
 
 /**
+ * Generates an MP3 voiceover buffer via OpenAI TTS (tts-1) if enabled.
+ */
+async function generateVoiceoverMp3(text: string): Promise<Buffer> {
+  const client = getOpenAIClient();
+  const mp3 = await client.audio.speech.create({
+    model: 'tts-1',
+    voice: 'nova',
+    input: text.slice(0, 1000),
+  });
+  const arrayBuffer = await mp3.arrayBuffer();
+  return Buffer.from(arrayBuffer);
+}
+
+/**
  * Template-based 9:16 Vertical Reel/Video Renderer using FFmpeg + MongoDB GridFS.
+ * Supports optional AI Voiceover (OpenAI TTS) and Brand Logo watermark overlay.
  */
 export async function renderAndStoreReelVideo(params: {
   userId: string;
   postId: string;
   script: VideoScript;
   brandName: string;
+  includeVoiceover?: boolean;
+  brandLogoUrl?: string | null;
 }): Promise<{ asset: MediaAsset; signedUrl: string }> {
   const ffmpegBin = process.env.FFMPEG_PATH || 'ffmpeg';
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'socialpilot-reel-'));
@@ -27,6 +44,20 @@ export async function renderAndStoreReelVideo(params: {
     const scenes = params.script.scenes.slice(0, 4);
     if (scenes.length === 0) {
       throw new Error('Video script must contain at least 1 scene');
+    }
+
+    let logoPath: string | null = null;
+    if (params.brandLogoUrl && params.brandLogoUrl.startsWith('http')) {
+      try {
+        const res = await fetch(params.brandLogoUrl);
+        if (res.ok) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          logoPath = path.join(workDir, 'brand_logo.png');
+          await fs.writeFile(logoPath, buf);
+        }
+      } catch {
+        logoPath = null;
+      }
     }
 
     const segmentPaths: string[] = [];
@@ -81,7 +112,7 @@ export async function renderAndStoreReelVideo(params: {
       segmentPaths.map((p) => `file '${p.replace(/\\/g, '/')}'`).join('\n')
     );
 
-    const outputPath = path.join(workDir, 'final_reel.mp4');
+    const silentVideoPath = path.join(workDir, 'silent_reel.mp4');
     await execFileAsync(ffmpegBin, [
       '-y',
       '-f',
@@ -96,10 +127,64 @@ export async function renderAndStoreReelVideo(params: {
       '+faststart',
       '-pix_fmt',
       'yuv420p',
-      outputPath,
+      silentVideoPath,
     ]);
 
-    const videoBuffer = await fs.readFile(outputPath);
+    let finalPath = silentVideoPath;
+
+    // Optional Brand Logo watermark overlay
+    if (logoPath) {
+      const brandedPath = path.join(workDir, 'branded_reel.mp4');
+      await execFileAsync(ffmpegBin, [
+        '-y',
+        '-i',
+        finalPath,
+        '-i',
+        logoPath,
+        '-filter_complex',
+        '[1:v]scale=140:-1[logo];[0:v][logo]overlay=W-w-40:40',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        brandedPath,
+      ]);
+      finalPath = brandedPath;
+    }
+
+    // Optional AI Voiceover narration via OpenAI TTS
+    if (params.includeVoiceover) {
+      const narration = [
+        params.script.hook,
+        ...scenes.map((s) => s.subtitle_text),
+      ]
+        .filter(Boolean)
+        .join('. ');
+
+      if (narration.trim().length > 0) {
+        const audioBuf = await generateVoiceoverMp3(narration);
+        const audioPath = path.join(workDir, 'voiceover.mp3');
+        await fs.writeFile(audioPath, audioBuf);
+
+        const voicedPath = path.join(workDir, 'voiced_reel.mp4');
+        await execFileAsync(ffmpegBin, [
+          '-y',
+          '-i',
+          finalPath,
+          '-i',
+          audioPath,
+          '-c:v',
+          'copy',
+          '-c:a',
+          'aac',
+          '-shortest',
+          voicedPath,
+        ]);
+        finalPath = voicedPath;
+      }
+    }
+
+    const videoBuffer = await fs.readFile(finalPath);
     const totalDuration = scenes.reduce(
       (acc, s) => acc + Math.min(10, Math.max(2, s.duration_seconds || 4)),
       0

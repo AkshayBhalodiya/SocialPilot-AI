@@ -15,6 +15,21 @@ const updateBusinessSchema = z.object({
   goals: z.string().max(500).optional(),
   website_url: z.string().url().optional().or(z.literal('')),
   brand_tone: z.string().max(200).optional(),
+  brand_kit: z
+    .object({
+      primary_color: z.string().max(20).optional(),
+      secondary_color: z.string().max(20).optional(),
+      logo_url: z.string().max(500).optional(),
+      hashtag_sets: z
+        .array(
+          z.object({
+            name: z.string().min(1).max(60),
+            tags: z.array(z.string()),
+          })
+        )
+        .optional(),
+    })
+    .optional(),
   reanalyze_ai: z.boolean().optional().default(false),
 });
 

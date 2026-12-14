@@ -7,6 +7,7 @@ import {
   BarChart3,
   Briefcase,
   CalendarDays,
+  CalendarHeart,
   CheckCircle2,
   CreditCard,
   LayoutDashboard,
@@ -17,6 +18,7 @@ import {
   Settings,
   Share2,
   Sparkles,
+  Swords,
   Wand2,
   X,
 } from 'lucide-react';
@@ -33,6 +35,8 @@ const NAV_GROUPS = [
     title: 'AI & Content',
     items: [
       { href: '/research', label: 'AI Research', icon: Search },
+      { href: '/competitors', label: 'Competitors', icon: Swords },
+      { href: '/festivals', label: 'Festivals', icon: CalendarHeart },
       { href: '/content-studio', label: 'Content Studio', icon: Wand2 },
       { href: '/approvals', label: 'Approval Center', icon: CheckCircle2 },
     ],
@@ -61,6 +65,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pendingCount, setPendingCount] = useState<number>(0);
+  const [businesses, setBusinesses] = useState<{ id: string; name: string }[]>([]);
+  const [activeBusinessId, setActiveBusinessId] = useState<string>('');
+
+  useEffect(() => {
+    const saved = typeof window !== 'undefined' ? localStorage.getItem('socialpilot_active_business_id') : '';
+    if (saved) setActiveBusinessId(saved);
+
+    fetch('/api/businesses')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.success && Array.isArray(d.businesses)) {
+          setBusinesses(d.businesses);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  function handleBusinessSwitch(id: string) {
+    setActiveBusinessId(id);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('socialpilot_active_business_id', id);
+      window.dispatchEvent(new CustomEvent('socialpilot:business-changed', { detail: id }));
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -203,6 +231,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5">
+            {businesses.length > 0 && (
+              <select
+                value={activeBusinessId}
+                onChange={(e) => handleBusinessSwitch(e.target.value)}
+                aria-label="Switch client business"
+                className="hidden rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 sm:block"
+              >
+                <option value="">All Clients / Businesses</option>
+                {businesses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {pendingCount > 0 && (
               <Link
                 href="/approvals"

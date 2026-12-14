@@ -7,13 +7,17 @@ import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-respo
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import { checkPlanAllowance } from '@/lib/security/subscription-guard';
 import { generatePostCreative } from '@/services/ai/creative-agent';
+import { sendUserNotification } from '@/services/notifications/notification-service';
 import { Business, ContentPost } from '@/types/database';
 
 const captionSchema = z.object({
   business_id: z.string().min(1, 'Business ID is required'),
   topic: z.string().min(1, 'Topic is required').max(300),
   format: z.enum(['image', 'carousel', 'reel', 'story', 'video']).default('image'),
-  platforms: z.array(z.enum(['instagram', 'facebook'])).min(1).default(['instagram', 'facebook']),
+  platforms: z
+    .array(z.enum(['instagram', 'facebook', 'linkedin', 'youtube']))
+    .min(1)
+    .default(['instagram', 'facebook']),
   language: z.string().optional(),
   post_id: z.string().optional(),
 });
@@ -108,6 +112,13 @@ export async function POST(request: NextRequest) {
       cost: 0,
       created_at: new Date().toISOString(),
     });
+
+    await sendUserNotification({
+      userId: user.id,
+      event: 'pending_approval',
+      subject: `SocialPilot AI: Post Ready for Approval`,
+      message: `A new ${parsed.format} post for "${parsed.topic}" is waiting in your Approval Center.`,
+    }).catch(() => {});
 
     return jsonSuccess({ post: postRow, creative }, 201);
   } catch (err) {

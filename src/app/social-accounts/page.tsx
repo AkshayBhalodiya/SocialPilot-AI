@@ -39,22 +39,22 @@ function SocialAccountsInner() {
     loadAccounts();
   }, []);
 
-  async function handleConnectMeta() {
+  async function handleConnectProvider(provider: 'meta' | 'linkedin' | 'youtube') {
     setConnecting(true);
     setError(null);
     try {
       const res = await fetch('/api/social/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ provider }),
       });
       const data = await res.json();
       if (!data.success || !data.auth_url) {
-        throw new Error(data.error?.message || 'Failed to initiate Meta OAuth');
+        throw new Error(data.error?.message || `Failed to initiate ${provider} OAuth`);
       }
       window.location.href = data.auth_url;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Meta connection failed');
+      setError(err instanceof Error ? err.message : 'Connection failed');
       setConnecting(false);
     }
   }
@@ -108,19 +108,37 @@ function SocialAccountsInner() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleConnectMeta}
-          disabled={connecting}
-          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-60"
-        >
-          {connecting ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <ExternalLink className="h-4 w-4" />
-          )}
-          Connect Instagram &amp; Facebook
-        </button>
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={() => handleConnectProvider('meta')}
+            disabled={connecting}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-60"
+          >
+            {connecting ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ExternalLink className="h-4 w-4" />
+            )}
+            Connect Instagram &amp; Facebook
+          </button>
+          <button
+            type="button"
+            onClick={() => handleConnectProvider('linkedin')}
+            disabled={connecting}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            Connect LinkedIn
+          </button>
+          <button
+            type="button"
+            onClick={() => handleConnectProvider('youtube')}
+            disabled={connecting}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            Connect YouTube Shorts
+          </button>
+        </div>
       </div>
 
       <div className="mt-5 flex items-start gap-3 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 text-xs text-indigo-900">

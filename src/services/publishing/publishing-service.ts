@@ -2,7 +2,9 @@ import crypto from 'crypto';
 import { claimPublishingJob, getCollection } from '@/lib/db/mongodb';
 import { createSignedMediaUrl } from '@/lib/media/storage';
 import { publishToFacebookPage, publishToInstagram } from '@/lib/meta/client';
+import { publishToLinkedIn, publishToYouTubeShort } from '@/lib/platforms/additional-platforms';
 import { decryptToken } from '@/lib/security/encryption';
+import { sendUserNotification } from '@/services/notifications/notification-service';
 import {
   ContentPost,
   MediaAsset,
@@ -124,18 +126,29 @@ export async function executeScheduledPublish(
   const platform = account.platform as SocialPlatform;
 
   try {
-    const publishRes =
-      platform === 'instagram'
-        ? await publishToInstagram(account.account_id, accessToken, {
-            caption: captionText,
-            mediaUrl,
-            mediaType: post.content_type,
-          })
-        : await publishToFacebookPage(account.account_id, accessToken, {
-            caption: captionText,
-            mediaUrl,
-            mediaType: post.content_type,
-          });
+    let publishRes: { externalPostId: string; rawResponse: Record<string, unknown> };
+    if (platform === 'instagram') {
+      publishRes = await publishToInstagram(account.account_id, accessToken, {
+        caption: captionText,
+        mediaUrl,
+        mediaType: post.content_type,
+      });
+    } else if (platform === 'linkedin') {
+      publishRes = await publishToLinkedIn(account.account_id, accessToken, captionText);
+    } else if (platform === 'youtube') {
+      publishRes = await publishToYouTubeShort({
+        accessToken,
+        title: post.headline || post.topic,
+        description: captionText,
+        videoUrl: mediaUrl,
+      });
+    } else {
+      publishRes = await publishToFacebookPage(account.account_id, accessToken, {
+        caption: captionText,
+        mediaUrl,
+        mediaType: post.content_type,
+      });
+    }
 
     const publishedAt = new Date().toISOString();
 
@@ -181,6 +194,13 @@ export async function executeScheduledPublish(
     );
     await schedulesCol.updateOne({ id: schedule.id }, { $set: { status: 'failed' } });
     await postsCol.updateOne({ id: post.id }, { $set: { status: 'failed' } });
+
+    await sendUserNotification({
+      userId: post.user_id,
+      event: 'publish_failed',
+      subject: `SocialPilot AI: Publishing Failed (${platform})`,
+      message: `Post "${post.topic}" failed to publish to ${platform}: ${message}`,
+    }).catch(() => {});
 
     throw err;
   }

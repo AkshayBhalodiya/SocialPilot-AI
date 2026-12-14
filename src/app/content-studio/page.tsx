@@ -33,6 +33,7 @@ function ContentStudioInner() {
   const [format, setFormat] = useState<ContentFormat>('image');
   const [platforms, setPlatforms] = useState<SocialPlatform[]>(['instagram', 'facebook']);
   const [language, setLanguage] = useState('Gujarati');
+  const [includeVoiceover, setIncludeVoiceover] = useState(true);
   const [generatedPost, setGeneratedPost] = useState<ContentPost | null>(null);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState<'strategy' | 'caption' | 'image' | 'video' | null>(null);
@@ -102,23 +103,40 @@ function ContentStudioInner() {
     setMessage(null);
     setMediaUrl(null);
     try {
-      const res = await fetch('/api/ai/caption', {
+      const endpoint = format === 'carousel' ? '/api/ai/carousel' : '/api/ai/caption';
+      const payload =
+        format === 'carousel'
+          ? {
+              business_id: selectedBizId,
+              topic,
+              slide_count: 4,
+              platforms,
+              language,
+              generate_images: false,
+            }
+          : {
+              business_id: selectedBizId,
+              topic,
+              format,
+              platforms,
+              language,
+            };
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          business_id: selectedBizId,
-          topic,
-          format,
-          platforms,
-          language,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!data.success) throw new Error(data.error?.message || 'Caption generation failed');
+      if (!data.success) throw new Error(data.error?.message || 'Generation failed');
       setGeneratedPost(data.post);
-      setMessage('Post created and queued for Human Approval.');
+      setMessage(
+        format === 'carousel'
+          ? 'Multi-slide carousel created and queued for Human Approval.'
+          : 'Post created and queued for Human Approval.'
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Caption failed');
+      setError(err instanceof Error ? err.message : 'Generation failed');
     } finally {
       setLoading(null);
     }
@@ -160,6 +178,7 @@ function ContentStudioInner() {
         body: JSON.stringify({
           post_id: generatedPost.id,
           brand_name: biz?.name || 'SocialPilot',
+          include_voiceover: includeVoiceover,
           script: generatedPost.video_script,
         }),
       });
@@ -313,23 +332,35 @@ function ContentStudioInner() {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700">Target Platforms</label>
-              <div className="mt-2 flex gap-3">
-                {(['instagram', 'facebook'] as SocialPlatform[]).map((p) => (
+              <div className="mt-2 flex flex-wrap gap-2.5">
+                {(['instagram', 'facebook', 'linkedin', 'youtube'] as SocialPlatform[]).map((p) => (
                   <button
                     key={p}
                     type="button"
                     onClick={() => togglePlatform(p)}
-                    className={`rounded-xl border px-4 py-2 text-xs font-semibold capitalize transition ${
+                    className={`rounded-xl border px-3.5 py-2 text-xs font-semibold capitalize transition ${
                       platforms.includes(p)
                         ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
                         : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    {p}
+                    {p === 'youtube' ? 'YouTube Shorts' : p}
                   </button>
                 ))}
               </div>
             </div>
+
+            {format === 'reel' && (
+              <label className="flex items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={includeVoiceover}
+                  onChange={(e) => setIncludeVoiceover(e.target.checked)}
+                  className="h-4 w-4 accent-indigo-600"
+                />
+                Include AI Voiceover (TTS) &amp; Brand Logo Overlay on Reel
+              </label>
+            )}
 
             <button
               type="submit"
@@ -408,6 +439,27 @@ function ContentStudioInner() {
                   <p className="mt-2 text-xs font-semibold text-slate-600">
                     CTA: {generatedPost.cta}
                   </p>
+                )}
+
+                {generatedPost.carousel_slides && generatedPost.carousel_slides.length > 0 && (
+                  <div className="mt-4 space-y-2 border-t border-slate-200 pt-3">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Carousel Slides ({generatedPost.carousel_slides.length})
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {generatedPost.carousel_slides.map((slide) => (
+                        <div
+                          key={slide.slide_number}
+                          className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
+                        >
+                          <p className="font-bold text-indigo-700">
+                            Slide {slide.slide_number}: {slide.headline}
+                          </p>
+                          <p className="mt-1 text-slate-600">{slide.body_text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 )}
 
                 <div className="mt-4 flex flex-wrap gap-2.5 border-t border-slate-200 pt-4">

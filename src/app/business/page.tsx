@@ -19,6 +19,10 @@ export default function BusinessPage() {
     goals: '',
     website_url: '',
     brand_tone: 'Warm, trustworthy, modern',
+    logo_url: '',
+    primary_color: '#4f46e5',
+    hashtag_set_name: 'Default Brand Tags',
+    hashtag_set_tags: '',
   });
 
   async function loadBusinesses() {
@@ -42,6 +46,10 @@ export default function BusinessPage() {
       goals: biz.goals || '',
       website_url: biz.website_url || '',
       brand_tone: biz.brand_tone || 'Warm, trustworthy, modern',
+      logo_url: biz.brand_kit?.logo_url || '',
+      primary_color: biz.brand_kit?.primary_color || '#4f46e5',
+      hashtag_set_name: biz.brand_kit?.hashtag_sets?.[0]?.name || 'Default Brand Tags',
+      hashtag_set_tags: (biz.brand_kit?.hashtag_sets?.[0]?.tags || []).join(' '),
     });
   }
 
@@ -56,6 +64,10 @@ export default function BusinessPage() {
       goals: '',
       website_url: '',
       brand_tone: 'Warm, trustworthy, modern',
+      logo_url: '',
+      primary_color: '#4f46e5',
+      hashtag_set_name: 'Default Brand Tags',
+      hashtag_set_tags: '',
     });
   }
 
@@ -78,10 +90,25 @@ export default function BusinessPage() {
     try {
       const url = editingId ? `/api/businesses/${editingId}` : '/api/businesses';
       const method = editingId ? 'PATCH' : 'POST';
+      const parsedTags = form.hashtag_set_tags
+        .split(/\s+/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const brandKit = {
+        primary_color: form.primary_color,
+        logo_url: form.logo_url || undefined,
+        hashtag_sets:
+          parsedTags.length > 0
+            ? [{ name: form.hashtag_set_name || 'Brand Tags', tags: parsedTags }]
+            : [],
+      };
+      const payload = editingId
+        ? { ...form, brand_kit: brandKit, reanalyze_ai: true }
+        : { ...form, brand_kit: brandKit };
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editingId ? { ...form, reanalyze_ai: true } : form),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.error?.message || 'Failed to save business');
@@ -210,6 +237,48 @@ export default function BusinessPage() {
                 onChange={(e) => setForm({ ...form, website_url: e.target.value })}
                 placeholder="https://example.com"
                 className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              Brand Kit &amp; Saved Hashtags
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  Brand Logo URL (for Reels)
+                </label>
+                <input
+                  type="url"
+                  value={form.logo_url}
+                  onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
+                  placeholder="https://.../logo.png"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  Brand Primary Color
+                </label>
+                <input
+                  type="color"
+                  value={form.primary_color}
+                  onChange={(e) => setForm({ ...form, primary_color: e.target.value })}
+                  className="mt-1 h-8 w-full cursor-pointer rounded-lg border border-slate-300 bg-white p-0.5"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600">
+                Saved Hashtag Set
+              </label>
+              <input
+                value={form.hashtag_set_tags}
+                onChange={(e) => setForm({ ...form, hashtag_set_tags: e.target.value })}
+                placeholder="#AhmedabadFood #GujaratiThali #LocalBusiness"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
               />
             </div>
           </div>

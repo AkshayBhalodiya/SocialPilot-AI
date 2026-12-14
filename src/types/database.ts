@@ -10,7 +10,7 @@ export type PostStatus =
 
 export type ContentFormat = 'image' | 'carousel' | 'reel' | 'story' | 'video';
 
-export type SocialPlatform = 'instagram' | 'facebook';
+export type SocialPlatform = 'instagram' | 'facebook' | 'linkedin' | 'youtube';
 
 export type SubscriptionPlan = 'free' | 'starter' | 'pro' | 'business' | 'agency';
 
@@ -29,6 +29,18 @@ export interface BrandProfile {
   content_pillars: string[];
 }
 
+export interface HashtagSet {
+  name: string;
+  tags: string[];
+}
+
+export interface BrandKit {
+  primary_color?: string;
+  secondary_color?: string;
+  logo_url?: string;
+  hashtag_sets?: HashtagSet[];
+}
+
 export interface Business {
   id: string;
   user_id: string;
@@ -41,6 +53,7 @@ export interface Business {
   website_url: string | null;
   brand_tone: string | null;
   brand_profile: BrandProfile | null;
+  brand_kit?: BrandKit | null;
   created_at: string;
 }
 
@@ -161,6 +174,14 @@ export interface MediaAsset {
   signed_url?: string;
 }
 
+export interface CarouselSlide {
+  slide_number: number;
+  headline: string;
+  body_text: string;
+  visual_prompt: string;
+  signed_url?: string;
+}
+
 export interface ContentPost {
   id: string;
   user_id: string;
@@ -173,6 +194,7 @@ export interface ContentPost {
   cta: string | null;
   image_prompt: string | null;
   video_script: VideoScript | null;
+  carousel_slides?: CarouselSlide[] | null;
   content_type: ContentFormat;
   platforms: SocialPlatform[];
   status: PostStatus;
