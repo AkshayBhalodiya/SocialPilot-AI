@@ -258,3 +258,19 @@ export interface Subscription {
   current_period_end: string | null;
   created_at: string;
 }
+
+export interface AutopilotConfig {
+  id: string;
+  user_id: string;
+  enabled: boolean;
+  posts_per_day: number;
+  preferred_times: string[];
+  timezone: string;
+  platforms: SocialPlatform[];
+  formats: ContentFormat[];
+  generate_image: boolean;
+  auto_publish_without_manual_approval: boolean;
+  last_run_at: string | null;
+  total_autopilot_posts: number;
+  updated_at: string;
+}

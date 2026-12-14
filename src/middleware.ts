@@ -3,6 +3,7 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth/session';
 
 const PROTECTED_PATHS = [
   '/dashboard',
+  '/autopilot',
   '/business',
   '/research',
   '/content-studio',

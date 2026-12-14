@@ -67,6 +67,8 @@ async function ensureIndexes(db: Db) {
     db.collection('usage_logs').createIndex({ user_id: 1, created_at: -1 }),
     db.collection('competitor_analyses').createIndex({ business_id: 1, created_at: -1 }),
     db.collection('notification_settings').createIndex({ user_id: 1 }, { unique: true }),
+    db.collection('autopilot_configs').createIndex({ user_id: 1 }, { unique: true }),
+    db.collection('autopilot_configs').createIndex({ enabled: 1 }),
   ]);
 }
 

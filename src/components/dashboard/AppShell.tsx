@@ -21,6 +21,7 @@ import {
   Swords,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react';
 
 const NAV_GROUPS = [
@@ -28,6 +29,7 @@ const NAV_GROUPS = [
     title: 'Overview',
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { href: '/autopilot', label: 'Daily Autopilot', icon: Zap },
       { href: '/business', label: 'Business Profile', icon: Briefcase },
     ],
   },

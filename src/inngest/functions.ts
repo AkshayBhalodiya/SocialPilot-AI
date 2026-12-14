@@ -3,8 +3,10 @@ import { inngest } from '@/inngest/client';
 import { getCollection } from '@/lib/db/mongodb';
 import { fetchMetaPostInsights } from '@/lib/meta/client';
 import { decryptToken } from '@/lib/security/encryption';
+import { runDailyAutopilotForUser } from '@/services/ai/autopilot-service';
 import { executeScheduledPublish } from '@/services/publishing/publishing-service';
 import {
+  AutopilotConfig,
   PostAnalytics,
   PostingSchedule,
   PublishingJob,
@@ -102,4 +104,39 @@ export const syncAnalyticsCronFn = inngest.createFunction(
   }
 );
 
-export const inngestFunctions = [publishScheduledPostFn, syncAnalyticsCronFn];
+/**
+ * Inngest Daily Autopilot Cron:
+ * Runs every day at 03:00 UTC (08:30 AM IST) to generate & schedule
+ * daily posts across all connected social accounts for Autopilot-enabled users.
+ */
+export const dailyAutopilotCronFn = inngest.createFunction(
+  {
+    id: 'daily-autopilot-generator',
+    triggers: [{ cron: '0 3 * * *' }],
+  },
+  async ({ step }) => {
+    const processed = await step.run('run-daily-autopilot-all-users', async () => {
+      const configCol = await getCollection<AutopilotConfig>('autopilot_configs');
+      const activeConfigs = await configCol.find({ enabled: true }).toArray();
+
+      let totalCreated = 0;
+      for (const cfg of activeConfigs) {
+        try {
+          const res = await runDailyAutopilotForUser(cfg.user_id, false);
+          totalCreated += res.posts_created;
+        } catch {
+          // Continue processing other users if one fails
+        }
+      }
+      return { users: activeConfigs.length, posts_created: totalCreated };
+    });
+
+    return processed;
+  }
+);
+
+export const inngestFunctions = [
+  publishScheduledPostFn,
+  syncAnalyticsCronFn,
+  dailyAutopilotCronFn,
+];
