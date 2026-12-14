@@ -1,0 +1,302 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Briefcase, Edit3, Loader2, Sparkles, Trash2 } from 'lucide-react';
+import { AppShell } from '@/components/dashboard/AppShell';
+import { Business } from '@/types/database';
+
+export default function BusinessPage() {
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    name: '',
+    industry: '',
+    location: '',
+    target_audience: '',
+    language: 'Gujarati',
+    goals: '',
+    website_url: '',
+    brand_tone: 'Warm, trustworthy, modern',
+  });
+
+  async function loadBusinesses() {
+    const res = await fetch('/api/businesses');
+    const data = await res.json();
+    if (data.success) setBusinesses(data.businesses || []);
+  }
+
+  useEffect(() => {
+    loadBusinesses();
+  }, []);
+
+  function startEdit(biz: Business) {
+    setEditingId(biz.id);
+    setForm({
+      name: biz.name,
+      industry: biz.industry,
+      location: biz.location || '',
+      target_audience: biz.target_audience || '',
+      language: biz.language || 'Gujarati',
+      goals: biz.goals || '',
+      website_url: biz.website_url || '',
+      brand_tone: biz.brand_tone || 'Warm, trustworthy, modern',
+    });
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setForm({
+      name: '',
+      industry: '',
+      location: '',
+      target_audience: '',
+      language: 'Gujarati',
+      goals: '',
+      website_url: '',
+      brand_tone: 'Warm, trustworthy, modern',
+    });
+  }
+
+  async function handleDelete(id: string) {
+    setError(null);
+    const res = await fetch(`/api/businesses/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!data.success) {
+      setError(data.error?.message || 'Failed to delete business');
+      return;
+    }
+    if (editingId === id) resetForm();
+    await loadBusinesses();
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const url = editingId ? `/api/businesses/${editingId}` : '/api/businesses';
+      const method = editingId ? 'PATCH' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editingId ? { ...form, reanalyze_ai: true } : form),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error?.message || 'Failed to save business');
+      resetForm();
+      await loadBusinesses();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error saving business');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <AppShell>
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Business Profile</h1>
+        <p className="text-sm text-slate-500">
+          Agent 1 analyzes your business details to build a tailored audience profile and brand voice.
+        </p>
+      </div>
+
+      <div className="mt-6 grid gap-8 lg:grid-cols-2">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-slate-900">
+              {editingId ? 'Edit Business' : 'Add Business'}
+            </h2>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="text-xs font-medium text-slate-500 hover:text-slate-700"
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Business Name *</label>
+              <input
+                required
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="Patel Sweets & Cafe"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Industry *</label>
+              <input
+                required
+                value={form.industry}
+                onChange={(e) => setForm({ ...form, industry: e.target.value })}
+                placeholder="Restaurant / Fashion / Retail"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Location</label>
+              <input
+                value={form.location}
+                onChange={(e) => setForm({ ...form, location: e.target.value })}
+                placeholder="Ahmedabad, Gujarat"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Content Language</label>
+              <select
+                value={form.language}
+                onChange={(e) => setForm({ ...form, language: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              >
+                <option value="Gujarati">Gujarati</option>
+                <option value="Hindi">Hindi</option>
+                <option value="English">English</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Target Audience</label>
+            <input
+              value={form.target_audience}
+              onChange={(e) => setForm({ ...form, target_audience: e.target.value })}
+              placeholder="Young families, college students, local shoppers"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Marketing Goals</label>
+            <input
+              value={form.goals}
+              onChange={(e) => setForm({ ...form, goals: e.target.value })}
+              placeholder="Increase store walk-ins and festive orders"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Brand Tone</label>
+              <input
+                value={form.brand_tone}
+                onChange={(e) => setForm({ ...form, brand_tone: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Website URL</label>
+              <input
+                type="url"
+                value={form.website_url}
+                onChange={(e) => setForm({ ...form, website_url: e.target.value })}
+                placeholder="https://example.com"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          {error && <p className="text-xs text-red-600">{error}</p>}
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
+          >
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {saving ? 'Analyzing & Saving...' : 'Save Business & Generate AI Profile'}
+          </button>
+        </form>
+
+        <div className="space-y-4">
+          <h2 className="text-base font-semibold text-slate-900">Your Businesses</h2>
+          {businesses.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+              No business profiles created yet.
+            </div>
+          ) : (
+            businesses.map((biz) => (
+              <div key={biz.id} className="rounded-xl border border-slate-200 bg-white p-5">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                      <Briefcase className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-semibold text-slate-900">{biz.name}</h3>
+                      <p className="text-xs text-slate-500">
+                        {biz.industry} • {biz.location || 'India'} • {biz.language}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(biz)}
+                      className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
+                      title="Edit business"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(biz.id)}
+                      className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                      title="Delete business"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+                {biz.brand_profile && (
+                  <div className="mt-4 space-y-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                    <p>
+                      <span className="font-semibold">Brand Voice:</span>{' '}
+                      {biz.brand_profile.brand_voice}
+                    </p>
+                    <p>
+                      <span className="font-semibold">Content Pillars:</span>{' '}
+                      {biz.brand_profile.content_pillars?.join(', ')}
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(biz)}
+                      className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
+                      title="Edit business"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(biz.id)}
+                      className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                      title="Delete business"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </AppShell>
+  );
+}

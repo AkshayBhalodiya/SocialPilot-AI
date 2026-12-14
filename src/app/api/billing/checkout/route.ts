@@ -1,0 +1,87 @@
+import { NextRequest } from 'next/server';
+import Razorpay from 'razorpay';
+import { z } from 'zod';
+import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
+import { getAuthenticatedUser } from '@/lib/supabase/server';
+
+const PLAN_PRICES_PAISE = {
+  starter: 29900,
+  pro: 79900,
+  business: 149900,
+  agency: 299900,
+} as const;
+
+const checkoutSchema = z.object({
+  plan_name: z.enum(['starter', 'pro', 'business', 'agency']),
+});
+
+export async function GET() {
+  try {
+    const { supabase, user } = await getAuthenticatedUser();
+    if (!user) {
+      return jsonError('UNAUTHORIZED', 'Authentication required', 401);
+    }
+
+    const { data: subscription } = await supabase
+      .from('subscriptions')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single();
+
+    const { data: usage } = await supabase
+      .from('usage_logs')
+      .select('service, units, created_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    return jsonSuccess({
+      subscription: subscription ?? { plan_name: 'free', status: 'active' },
+      usage: usage ?? [],
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const { user } = await getAuthenticatedUser();
+    if (!user) {
+      return jsonError('UNAUTHORIZED', 'Authentication required', 401);
+    }
+
+    const keyId = process.env.RAZORPAY_KEY_ID;
+    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    if (!keyId || !keySecret) {
+      return jsonError('CONFIG_ERROR', 'Razorpay keys are not configured', 500);
+    }
+
+    const body = await request.json();
+    const parsed = checkoutSchema.parse(body);
+    const amount = PLAN_PRICES_PAISE[parsed.plan_name];
+
+    const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+    const order = await razorpay.orders.create({
+      amount,
+      currency: 'INR',
+      receipt: `sp_${user.id.slice(0, 8)}_${Date.now()}`,
+      notes: {
+        user_id: user.id,
+        plan_name: parsed.plan_name,
+      },
+    });
+
+    return jsonSuccess({
+      order_id: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      key_id: keyId,
+      plan_name: parsed.plan_name,
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
