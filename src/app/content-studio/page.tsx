@@ -3,9 +3,26 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
-import { ArrowRight, CalendarPlus, Image as ImageIcon, Loader2, Sparkles, Video } from 'lucide-react';
+import {
+  ArrowRight,
+  CalendarPlus,
+  Film,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Smartphone,
+  Sparkles,
+  Video,
+} from 'lucide-react';
 import { AppShell } from '@/components/dashboard/AppShell';
 import { Business, ContentFormat, ContentPost, SocialPlatform } from '@/types/database';
+
+const FORMAT_OPTIONS: { value: ContentFormat; label: string; icon: typeof ImageIcon }[] = [
+  { value: 'image', label: 'Image Post', icon: ImageIcon },
+  { value: 'carousel', label: 'Carousel', icon: Layers },
+  { value: 'reel', label: '9:16 Reel', icon: Film },
+  { value: 'story', label: 'Story', icon: Smartphone },
+];
 
 function ContentStudioInner() {
   const searchParams = useSearchParams();
@@ -162,12 +179,14 @@ function ContentStudioInner() {
     );
   }
 
+  const activeBiz = businesses.find((b) => b.id === selectedBizId);
+
   return (
     <AppShell>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Content Studio</h1>
-          <p className="text-sm text-slate-500">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Content Studio</h1>
+          <p className="mt-1 text-sm text-slate-500">
             Generate weekly content plans, captions, hashtags, AI images, and vertical Reels.
           </p>
         </div>
@@ -175,7 +194,7 @@ function ContentStudioInner() {
           type="button"
           onClick={handleGenerateStrategy}
           disabled={loading !== null || !selectedBizId}
-          className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60"
+          className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60"
         >
           {loading === 'strategy' ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -187,195 +206,252 @@ function ContentStudioInner() {
       </div>
 
       {message && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           <span>{message}</span>
           <Link
             href="/approvals"
-            className="inline-flex items-center gap-1 font-semibold text-emerald-900 underline"
+            className="inline-flex items-center gap-1 font-bold text-emerald-900 underline"
           >
             Review in Approval Center <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       )}
       {error && (
-        <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
         </div>
       )}
 
       {loadedBiz && businesses.length === 0 ? (
-        <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
-          <p className="text-sm font-semibold text-slate-800">Create a Business Profile First</p>
+        <div className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+          <Sparkles className="mx-auto h-10 w-10 text-slate-300" />
+          <p className="mt-3 text-sm font-semibold text-slate-800">Create a Business Profile First</p>
           <p className="mt-1 text-xs text-slate-500">
             Content Studio uses your business industry, language, and brand voice to generate posts.
           </p>
           <Link
             href="/business"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500"
           >
             Go to Business Profile <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       ) : (
-      <div className="mt-6 grid gap-8 lg:grid-cols-2">
-        <form
-          onSubmit={handleGenerateCaption}
-          className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
-        >
-          <h2 className="text-base font-semibold text-slate-900">Create Post with AI</h2>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Business</label>
-            <select
-              value={selectedBizId}
-              onChange={(e) => setSelectedBizId(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            >
-              {businesses.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Topic / Offer *</label>
-            <input
-              required
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="e.g. Weekend Special Gujarati Thali Offer"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Format</label>
-              <select
-                value={format}
-                onChange={(e) => setFormat(e.target.value as ContentFormat)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="image">Image Post</option>
-                <option value="carousel">Carousel</option>
-                <option value="reel">Vertical Reel (9:16)</option>
-                <option value="story">Story</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Language</label>
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                <option value="Gujarati">Gujarati</option>
-                <option value="Hindi">Hindi</option>
-                <option value="English">English</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Platforms</label>
-            <div className="mt-1.5 flex gap-3">
-              {(['instagram', 'facebook'] as SocialPlatform[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => togglePlatform(p)}
-                  className={`rounded-lg border px-3.5 py-1.5 text-xs font-medium capitalize ${
-                    platforms.includes(p)
-                      ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
-                      : 'border-slate-300 text-slate-600'
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading !== null || !selectedBizId}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
+        <div className="mt-6 grid gap-8 lg:grid-cols-12">
+          <form
+            onSubmit={handleGenerateCaption}
+            className="space-y-5 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs lg:col-span-6"
           >
-            {loading === 'caption' ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            Generate Caption & Creative
-          </button>
-        </form>
+            <h2 className="border-b border-slate-100 pb-3 text-base font-bold text-slate-900">
+              AI Post Generator
+            </h2>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-6">
-          <h2 className="text-base font-semibold text-slate-900">Generated Preview</h2>
-          {!generatedPost ? (
-            <p className="mt-4 text-sm text-slate-500">
-              Generate a post to preview its caption, hashtags, image prompt, and render media.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-4">
-              {generatedPost.headline && (
-                <p className="text-sm font-bold text-slate-900">{generatedPost.headline}</p>
-              )}
-              <p className="whitespace-pre-wrap text-sm text-slate-700">{generatedPost.caption}</p>
-              {generatedPost.hashtags && generatedPost.hashtags.length > 0 && (
-                <p className="text-xs font-medium text-indigo-600">
-                  {generatedPost.hashtags.join(' ')}
-                </p>
-              )}
-
-              <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-4">
-                <button
-                  type="button"
-                  onClick={handleGenerateImage}
-                  disabled={loading !== null || !generatedPost.image_prompt}
-                  className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Business</label>
+                <select
+                  value={selectedBizId}
+                  onChange={(e) => setSelectedBizId(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 >
-                  {loading === 'image' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ImageIcon className="h-3.5 w-3.5" />
-                  )}
-                  Generate AI Image
-                </button>
+                  {businesses.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Language</label>
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="Gujarati">Gujarati</option>
+                  <option value="Hindi">Hindi</option>
+                  <option value="English">English</option>
+                </select>
+              </div>
+            </div>
 
-                {generatedPost.video_script && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Topic / Offer *</label>
+              <input
+                required
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="e.g. Weekend Special Gujarati Thali Offer"
+                className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Content Format</label>
+              <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {FORMAT_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = format === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setFormat(opt.value)}
+                      className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-3 text-xs font-semibold transition ${
+                        active
+                          ? 'border-indigo-600 bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Target Platforms</label>
+              <div className="mt-2 flex gap-3">
+                {(['instagram', 'facebook'] as SocialPlatform[]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => togglePlatform(p)}
+                    className={`rounded-xl border px-4 py-2 text-xs font-semibold capitalize transition ${
+                      platforms.includes(p)
+                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading !== null || !selectedBizId}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-60"
+            >
+              {loading === 'caption' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              Generate Caption &amp; Creative
+            </button>
+          </form>
+
+          {/* Live Social Post Mockup Preview */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs lg:col-span-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="text-base font-bold text-slate-900">Social Post Preview</h2>
+              {generatedPost && (
+                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                  Pending Approval
+                </span>
+              )}
+            </div>
+
+            {!generatedPost ? (
+              <div className="mt-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-10 text-center">
+                <ImageIcon className="mx-auto h-10 w-10 text-slate-300" />
+                <p className="mt-3 text-sm font-medium text-slate-700">
+                  Your generated post will appear here
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Generate a caption first, then create an AI image or render a 9:16 vertical Reel.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+                <div className="flex items-center gap-2.5 pb-3">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">
+                    {(activeBiz?.name || 'SP').slice(0, 2).toUpperCase()}
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">
+                      {activeBiz?.name || 'Your Business'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 capitalize">
+                      {generatedPost.platforms?.join(' • ')} • {generatedPost.content_type}
+                    </p>
+                  </div>
+                </div>
+
+                {mediaUrl && (
+                  <div className="mb-3 overflow-hidden rounded-xl border border-slate-200 bg-black">
+                    {mediaUrl.includes('.mp4') ? (
+                      <video src={mediaUrl} controls className="max-h-80 w-full" />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={mediaUrl} alt="Generated post media" className="w-full object-cover" />
+                    )}
+                  </div>
+                )}
+
+                {generatedPost.headline && (
+                  <p className="text-sm font-bold text-slate-900">{generatedPost.headline}</p>
+                )}
+                <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+                  {generatedPost.caption}
+                </p>
+                {generatedPost.hashtags && generatedPost.hashtags.length > 0 && (
+                  <p className="mt-2 text-xs font-medium text-indigo-600">
+                    {generatedPost.hashtags.join(' ')}
+                  </p>
+                )}
+                {generatedPost.cta && (
+                  <p className="mt-2 text-xs font-semibold text-slate-600">
+                    CTA: {generatedPost.cta}
+                  </p>
+                )}
+
+                <div className="mt-4 flex flex-wrap gap-2.5 border-t border-slate-200 pt-4">
                   <button
                     type="button"
-                    onClick={handleRenderVideo}
-                    disabled={loading !== null}
-                    className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-60"
+                    onClick={handleGenerateImage}
+                    disabled={loading !== null || !generatedPost.image_prompt}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
                   >
-                    {loading === 'video' ? (
+                    {loading === 'image' ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Video className="h-3.5 w-3.5" />
+                      <ImageIcon className="h-3.5 w-3.5" />
                     )}
-                    Render 9:16 Reel (FFmpeg)
+                    Generate AI Image
                   </button>
-                )}
-              </div>
 
-              {mediaUrl && (
-                <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
-                  {mediaUrl.includes('.mp4') ? (
-                    <video src={mediaUrl} controls className="max-h-96 w-full bg-black" />
-                  ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={mediaUrl} alt="Generated post media" className="w-full object-cover" />
+                  {generatedPost.video_script && (
+                    <button
+                      type="button"
+                      onClick={handleRenderVideo}
+                      disabled={loading !== null}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-60"
+                    >
+                      {loading === 'video' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Video className="h-3.5 w-3.5" />
+                      )}
+                      Render 9:16 Reel
+                    </button>
                   )}
+
+                  <Link
+                    href="/approvals"
+                    className="ml-auto inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Approve &amp; Schedule <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
       )}
     </AppShell>
   );
@@ -383,7 +459,13 @@ function ContentStudioInner() {
 
 export default function ContentStudioPage() {
   return (
-    <Suspense fallback={<AppShell><p className="text-sm text-slate-500">Loading Content Studio...</p></AppShell>}>
+    <Suspense
+      fallback={
+        <AppShell>
+          <p className="text-sm text-slate-500">Loading Content Studio...</p>
+        </AppShell>
+      }
+    >
       <ContentStudioInner />
     </Suspense>
   );
