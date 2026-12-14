@@ -1,7 +1,9 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { ContentPost, PostingSchedule } from '@/types/database';
 
 const rejectSchema = z
   .object({
@@ -14,7 +16,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -23,29 +25,29 @@ export async function POST(
     const rawBody = await request.text();
     const parsed = rawBody ? rejectSchema.parse(JSON.parse(rawBody)) : undefined;
 
-    const { data: updatedPost, error } = await supabase
-      .from('content_posts')
-      .update({
-        status: 'rejected',
-        approved_at: null,
-        approved_by: null,
-        rejection_reason: parsed?.reason || 'Rejected by user',
-      })
-      .eq('id', id)
-      .eq('user_id', user.id)
-      .select('*')
-      .single();
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const updatedPost = await postsCol.findOneAndUpdate(
+      { id, user_id: user.id },
+      {
+        $set: {
+          status: 'rejected',
+          approved_at: null,
+          approved_by: null,
+          rejection_reason: parsed?.reason || 'Rejected by user',
+        },
+      },
+      { returnDocument: 'after' }
+    );
 
-    if (error || !updatedPost) {
+    if (!updatedPost) {
       return jsonError('NOT_FOUND', 'Post not found', 404);
     }
 
-    // Cancel any pending schedules for this rejected post
-    await supabase
-      .from('posting_schedules')
-      .update({ status: 'cancelled' })
-      .eq('post_id', id)
-      .eq('status', 'pending');
+    const schedulesCol = await getCollection<PostingSchedule>('posting_schedules');
+    await schedulesCol.updateMany(
+      { post_id: id, status: 'pending' },
+      { $set: { status: 'cancelled' } }
+    );
 
     return jsonSuccess({ post: updatedPost });
   } catch (err) {

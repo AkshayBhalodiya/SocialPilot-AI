@@ -1,8 +1,10 @@
 import { NextRequest } from 'next/server';
 import Razorpay from 'razorpay';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { Subscription } from '@/types/database';
 
 const PLAN_PRICES_PAISE = {
   starter: 29900,
@@ -17,29 +19,27 @@ const checkoutSchema = z.object({
 
 export async function GET() {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
 
-    const { data: subscription } = await supabase
-      .from('subscriptions')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .single();
+    const subsCol = await getCollection<Subscription>('subscriptions');
+    const subscription = await subsCol.findOne(
+      { user_id: user.id },
+      { sort: { created_at: -1 } }
+    );
 
-    const { data: usage } = await supabase
-      .from('usage_logs')
-      .select('service, units, created_at')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(20);
+    const usageCol = await getCollection('usage_logs');
+    const usage = await usageCol
+      .find({ user_id: user.id })
+      .sort({ created_at: -1 })
+      .limit(20)
+      .toArray();
 
     return jsonSuccess({
       subscription: subscription ?? { plan_name: 'free', status: 'active' },
-      usage: usage ?? [],
+      usage,
     });
   } catch (err) {
     return handleApiError(err);

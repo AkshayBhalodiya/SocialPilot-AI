@@ -1,89 +1,45 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const mockSubFindOne = vi.fn();
+const mockBizCount = vi.fn();
+const mockPostsCount = vi.fn();
+
+vi.mock('@/lib/db/mongodb', () => ({
+  getCollection: async (name: string) => {
+    if (name === 'subscriptions') return { findOne: mockSubFindOne };
+    if (name === 'businesses') return { countDocuments: mockBizCount };
+    if (name === 'content_posts') return { countDocuments: mockPostsCount };
+    return {};
+  },
+}));
+
 import { checkPlanAllowance, PLAN_LIMITS } from '@/lib/security/subscription-guard';
 
-function createMockSupabase(options: {
-  planName: string;
-  status?: string;
-  businessCount?: number;
-  postCount?: number;
-}) {
-  return {
-    from: (table: string) => {
-      if (table === 'subscriptions') {
-        return {
-          select: () => ({
-            eq: () => ({
-              order: () => ({
-                limit: () => ({
-                  single: async () => ({
-                    data: {
-                      plan_name: options.planName,
-                      status: options.status || 'active',
-                      current_period_end: null,
-                    },
-                  }),
-                }),
-              }),
-            }),
-          }),
-        };
-      }
-      if (table === 'businesses') {
-        return {
-          select: () => ({
-            eq: async () => ({ count: options.businessCount ?? 0 }),
-          }),
-        };
-      }
-      if (table === 'content_posts') {
-        return {
-          select: () => ({
-            eq: () => ({
-              gte: async () => ({ count: options.postCount ?? 0 }),
-            }),
-          }),
-        };
-      }
-      return {};
-    },
-  } as never;
-}
-
-describe('Subscription Plan Allowance', () => {
+describe('Subscription Plan Allowance (MongoDB)', () => {
   it('blocks video rendering on free and starter plans', async () => {
-    const freeRes = await checkPlanAllowance(
-      createMockSupabase({ planName: 'free' }),
-      'u1',
-      'video'
-    );
+    mockSubFindOne.mockResolvedValueOnce({ plan_name: 'free', status: 'active' });
+    const freeRes = await checkPlanAllowance('u1', 'video');
     expect(freeRes.allowed).toBe(false);
 
-    const proRes = await checkPlanAllowance(
-      createMockSupabase({ planName: 'pro' }),
-      'u1',
-      'video'
-    );
+    mockSubFindOne.mockResolvedValueOnce({ plan_name: 'pro', status: 'active' });
+    const proRes = await checkPlanAllowance('u1', 'video');
     expect(proRes.allowed).toBe(true);
   });
 
   it('enforces maxBusinesses limit per plan', async () => {
-    const freeLimit = PLAN_LIMITS.free.maxBusinesses;
-    const res = await checkPlanAllowance(
-      createMockSupabase({ planName: 'free', businessCount: freeLimit }),
-      'u1',
-      'business'
-    );
+    mockSubFindOne.mockResolvedValueOnce({ plan_name: 'free', status: 'active' });
+    mockBizCount.mockResolvedValueOnce(PLAN_LIMITS.free.maxBusinesses);
+
+    const res = await checkPlanAllowance('u1', 'business');
     expect(res.allowed).toBe(false);
     expect(res.reason).toMatch(/Business limit reached/);
   });
 
   it('enforces monthly AI post quota per plan', async () => {
-    const starterLimit = PLAN_LIMITS.starter.maxMonthlyAiPosts;
-    const res = await checkPlanAllowance(
-      createMockSupabase({ planName: 'starter', postCount: starterLimit }),
-      'u1',
-      'ai_post'
-    );
+    mockSubFindOne.mockResolvedValueOnce({ plan_name: 'starter', status: 'active' });
+    mockPostsCount.mockResolvedValueOnce(PLAN_LIMITS.starter.maxMonthlyAiPosts);
+
+    const res = await checkPlanAllowance('u1', 'ai_post');
     expect(res.allowed).toBe(false);
     expect(res.reason).toMatch(/Monthly AI post limit/);
   });

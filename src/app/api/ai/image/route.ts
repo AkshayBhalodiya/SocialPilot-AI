@@ -1,19 +1,22 @@
+import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { checkRateLimit } from '@/lib/security/rate-limit';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
 import { generateAndStorePostImage } from '@/services/image/image-service';
+import { ContentPost } from '@/types/database';
 
 const imageSchema = z.object({
-  post_id: z.string().uuid('Post ID is required'),
+  post_id: z.string().min(1, 'Post ID is required'),
   prompt: z.string().min(5, 'Image prompt is required').max(1500),
   aspect: z.enum(['square', 'portrait', 'landscape']).default('square'),
 });
 
 export async function POST(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -26,14 +29,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = imageSchema.parse(body);
 
-    const { data: post, error: postError } = await supabase
-      .from('content_posts')
-      .select('id, user_id')
-      .eq('id', parsed.post_id)
-      .eq('user_id', user.id)
-      .single();
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const post = await postsCol.findOne({ id: parsed.post_id, user_id: user.id });
 
-    if (postError || !post) {
+    if (!post) {
       return jsonError('NOT_FOUND', 'Post not found', 404);
     }
 
@@ -44,11 +43,14 @@ export async function POST(request: NextRequest) {
       aspect: parsed.aspect,
     });
 
-    await supabase.from('usage_logs').insert({
+    const usageCol = await getCollection('usage_logs');
+    await usageCol.insertOne({
+      id: crypto.randomUUID(),
       user_id: user.id,
       service: 'openai_image',
       units: 1,
       cost: 0,
+      created_at: new Date().toISOString(),
     });
 
     return jsonSuccess({ asset, signed_url: signedUrl }, 201);

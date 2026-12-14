@@ -1,10 +1,9 @@
 # SocialPilot AI — Setup & Deployment Guide
 
-## 1. Supabase Setup
-1. Create a new Supabase project.
-2. Open the **SQL Editor** and execute `supabase/migrations/0001_initial_schema.sql`.
-3. Enable Email/Password authentication under **Authentication → Providers**.
-4. Copy `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` into `.env.local`.
+## 1. MongoDB Setup
+1. Create a free cluster at [MongoDB Atlas](https://www.mongodb.com/atlas) (or run MongoDB locally).
+2. Copy your connection string into `.env.local` as `MONGODB_URI`.
+3. Indexes and collections (`users`, `profiles`, `businesses`, `social_accounts`, `research_topics`, `content_plans`, `content_posts`, `media_assets`, `posting_schedules`, `publishing_jobs`, `publishing_logs`, `post_analytics`, `subscriptions`, `usage_logs`, and GridFS `socialpilot_media`) are created automatically on first connection.
 
 ## 2. Meta Developer App Setup
 1. Create a Meta App at [developers.facebook.com](https://developers.facebook.com/).

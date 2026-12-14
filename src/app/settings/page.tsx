@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import { AppShell } from '@/components/dashboard/AppShell';
-import { createClient } from '@/lib/supabase/client';
 
 export default function SettingsPage() {
   const [fullName, setFullName] = useState('');
@@ -13,24 +12,15 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    async function load() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-      setEmail(user.email || '');
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single();
-      if (profile) {
-        setFullName(profile.full_name || '');
-        setTimezone(profile.timezone || 'Asia/Kolkata');
-      }
-    }
-    load();
+    fetch('/api/profile')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && d.profile) {
+          setFullName(d.profile.full_name || '');
+          setEmail(d.profile.email || '');
+          setTimezone(d.profile.timezone || 'Asia/Kolkata');
+        }
+      });
   }, []);
 
   async function handleSave(e: React.FormEvent) {
@@ -38,15 +28,13 @@ export default function SettingsPage() {
     setSaving(true);
     setSaved(false);
     try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-      await supabase
-        .from('profiles')
-        .upsert({ id: user.id, full_name: fullName, email, timezone });
-      setSaved(true);
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ full_name: fullName, timezone }),
+      });
+      const data = await res.json();
+      if (data.success) setSaved(true);
     } finally {
       setSaving(false);
     }

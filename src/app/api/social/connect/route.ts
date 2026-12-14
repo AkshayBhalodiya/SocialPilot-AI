@@ -1,27 +1,28 @@
 import { NextRequest } from 'next/server';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { buildMetaOAuthUrl } from '@/lib/meta/client';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { signOAuthState } from '@/lib/security/encryption';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { SocialAccount } from '@/types/database';
 
 export async function GET() {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
 
-    const { data, error } = await supabase
-      .from('social_accounts')
-      .select('id, business_id, platform, account_id, account_name, token_expires_at, status, created_at')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false });
+    const col = await getCollection<SocialAccount>('social_accounts');
+    const accounts = await col
+      .find(
+        { user_id: user.id },
+        { projection: { encrypted_access_token: 0 } }
+      )
+      .sort({ created_at: -1 })
+      .toArray();
 
-    if (error) {
-      return jsonError('DB_ERROR', error.message, 500);
-    }
-
-    return jsonSuccess({ accounts: data ?? [] });
+    return jsonSuccess({ accounts });
   } catch (err) {
     return handleApiError(err);
   }
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -59,22 +60,26 @@ export async function DELETE(request: NextRequest) {
       return jsonError('INVALID_REQUEST', 'Account id query parameter is required', 400);
     }
 
-    const { data, error } = await supabase
-      .from('social_accounts')
-      .update({
-        status: 'disconnected',
-        encrypted_access_token: null,
-      })
-      .eq('id', accountId)
-      .eq('user_id', user.id)
-      .select('id, platform, account_name, status')
-      .single();
+    const col = await getCollection<SocialAccount>('social_accounts');
+    const updated = await col.findOneAndUpdate(
+      { id: accountId, user_id: user.id },
+      {
+        $set: {
+          status: 'disconnected',
+          encrypted_access_token: null,
+        },
+      },
+      {
+        returnDocument: 'after',
+        projection: { encrypted_access_token: 0 },
+      }
+    );
 
-    if (error || !data) {
+    if (!updated) {
       return jsonError('NOT_FOUND', 'Social account not found', 404);
     }
 
-    return jsonSuccess({ account: data });
+    return jsonSuccess({ account: updated });
   } catch (err) {
     return handleApiError(err);
   }

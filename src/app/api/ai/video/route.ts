@@ -1,13 +1,16 @@
+import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import { checkPlanAllowance } from '@/lib/security/subscription-guard';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
 import { renderAndStoreReelVideo } from '@/services/video/video-service';
+import { ContentPost } from '@/types/database';
 
 const videoSchema = z.object({
-  post_id: z.string().uuid('Post ID is required'),
+  post_id: z.string().min(1, 'Post ID is required'),
   brand_name: z.string().min(1).max(100).default('SocialPilot'),
   script: z.object({
     title: z.string(),
@@ -29,7 +32,7 @@ const videoSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -39,22 +42,22 @@ export async function POST(request: NextRequest) {
       return jsonError('RATE_LIMITED', 'Too many video rendering requests', 429);
     }
 
-    const allowance = await checkPlanAllowance(supabase, user.id, 'video');
+    const allowance = await checkPlanAllowance(user.id, 'video');
     if (!allowance.allowed) {
-      return jsonError('PLAN_UPGRADE_REQUIRED', allowance.reason || 'Upgrade required for video rendering', 403);
+      return jsonError(
+        'PLAN_UPGRADE_REQUIRED',
+        allowance.reason || 'Upgrade required for video rendering',
+        403
+      );
     }
 
     const body = await request.json();
     const parsed = videoSchema.parse(body);
 
-    const { data: post, error: postError } = await supabase
-      .from('content_posts')
-      .select('id, user_id')
-      .eq('id', parsed.post_id)
-      .eq('user_id', user.id)
-      .single();
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const post = await postsCol.findOne({ id: parsed.post_id, user_id: user.id });
 
-    if (postError || !post) {
+    if (!post) {
       return jsonError('NOT_FOUND', 'Post not found', 404);
     }
 
@@ -65,11 +68,14 @@ export async function POST(request: NextRequest) {
       brandName: parsed.brand_name,
     });
 
-    await supabase.from('usage_logs').insert({
+    const usageCol = await getCollection('usage_logs');
+    await usageCol.insertOne({
+      id: crypto.randomUUID(),
       user_id: user.id,
       service: 'ffmpeg_video',
       units: parsed.script.scenes.length,
       cost: 0,
+      created_at: new Date().toISOString(),
     });
 
     return jsonSuccess({ asset, signed_url: signedUrl }, 201);

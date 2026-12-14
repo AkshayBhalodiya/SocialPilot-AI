@@ -1,11 +1,14 @@
+import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
+import { createSignedMediaUrl } from '@/lib/media/storage';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { ContentPost, MediaAsset, PostingSchedule } from '@/types/database';
 
 const createPostSchema = z.object({
-  business_id: z.string().uuid(),
+  business_id: z.string().min(1),
   topic: z.string().min(1),
   headline: z.string().optional(),
   caption: z.string().optional(),
@@ -17,7 +20,7 @@ const createPostSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -25,44 +28,36 @@ export async function GET(request: NextRequest) {
     const status = request.nextUrl.searchParams.get('status');
     const businessId = request.nextUrl.searchParams.get('business_id');
 
-    let query = supabase
-      .from('content_posts')
-      .select('*, media_assets(*), posting_schedules(*)')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false });
+    const filter: Record<string, unknown> = { user_id: user.id };
+    if (status) filter.status = status;
+    if (businessId) filter.business_id = businessId;
 
-    if (status) {
-      query = query.eq('status', status);
-    }
-    if (businessId) {
-      query = query.eq('business_id', businessId);
-    }
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const posts = await postsCol.find(filter).sort({ created_at: -1 }).toArray();
 
-    const { data, error } = await query;
-    if (error) {
-      return jsonError('DB_ERROR', error.message, 500);
-    }
+    const postIds = posts.map((p) => p.id);
+    const [assets, schedules] = await Promise.all([
+      postIds.length > 0
+        ? (await getCollection<MediaAsset>('media_assets'))
+            .find({ post_id: { $in: postIds } })
+            .toArray()
+        : [],
+      postIds.length > 0
+        ? (await getCollection<PostingSchedule>('posting_schedules'))
+            .find({ post_id: { $in: postIds } })
+            .toArray()
+        : [],
+    ]);
 
-    // Generate short-lived signed URLs for private media assets
-    const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : null;
-    const postsWithSignedMedia = await Promise.all(
-      (data ?? []).map(async (post) => {
-        if (!admin || !Array.isArray(post.media_assets) || post.media_assets.length === 0) {
-          return post;
-        }
-        const enrichedAssets = await Promise.all(
-          post.media_assets.map(async (asset: { storage_path: string }) => {
-            const { data: signed } = await admin.storage
-              .from('socialpilot-media')
-              .createSignedUrl(asset.storage_path, 3600);
-            return { ...asset, signed_url: signed?.signedUrl || '' };
-          })
-        );
-        return { ...post, media_assets: enrichedAssets };
-      })
-    );
+    const enriched = posts.map((post) => ({
+      ...post,
+      media_assets: assets
+        .filter((a) => a.post_id === post.id)
+        .map((a) => ({ ...a, signed_url: createSignedMediaUrl(a.id, 3600) })),
+      posting_schedules: schedules.filter((s) => s.post_id === post.id),
+    }));
 
-    return jsonSuccess({ posts: postsWithSignedMedia });
+    return jsonSuccess({ posts: enriched });
   } catch (err) {
     return handleApiError(err);
   }
@@ -70,7 +65,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -78,28 +73,31 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = createPostSchema.parse(body);
 
-    const { data, error } = await supabase
-      .from('content_posts')
-      .insert({
-        user_id: user.id,
-        business_id: parsed.business_id,
-        topic: parsed.topic,
-        headline: parsed.headline || null,
-        caption: parsed.caption || null,
-        hashtags: parsed.hashtags || [],
-        cta: parsed.cta || null,
-        content_type: parsed.content_type,
-        platforms: parsed.platforms,
-        status: 'pending_approval',
-      })
-      .select('*')
-      .single();
+    const post: ContentPost = {
+      id: crypto.randomUUID(),
+      user_id: user.id,
+      business_id: parsed.business_id,
+      plan_id: null,
+      topic: parsed.topic,
+      headline: parsed.headline || null,
+      caption: parsed.caption || null,
+      hashtags: parsed.hashtags || [],
+      cta: parsed.cta || null,
+      image_prompt: null,
+      video_script: null,
+      content_type: parsed.content_type,
+      platforms: parsed.platforms,
+      status: 'pending_approval',
+      rejection_reason: null,
+      approved_at: null,
+      approved_by: null,
+      created_at: new Date().toISOString(),
+    };
 
-    if (error) {
-      return jsonError('DB_ERROR', error.message, 500);
-    }
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    await postsCol.insertOne({ ...post });
 
-    return jsonSuccess({ post: data }, 201);
+    return jsonSuccess({ post }, 201);
   } catch (err) {
     return handleApiError(err);
   }

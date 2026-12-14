@@ -1,23 +1,26 @@
+import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import { checkPlanAllowance } from '@/lib/security/subscription-guard';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
 import { generatePostCreative } from '@/services/ai/creative-agent';
+import { Business, ContentPost } from '@/types/database';
 
 const captionSchema = z.object({
-  business_id: z.string().uuid('Business ID is required'),
+  business_id: z.string().min(1, 'Business ID is required'),
   topic: z.string().min(1, 'Topic is required').max(300),
   format: z.enum(['image', 'carousel', 'reel', 'story', 'video']).default('image'),
   platforms: z.array(z.enum(['instagram', 'facebook'])).min(1).default(['instagram', 'facebook']),
   language: z.string().optional(),
-  post_id: z.string().uuid().optional(),
+  post_id: z.string().optional(),
 });
 
 export async function POST(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -27,7 +30,7 @@ export async function POST(request: NextRequest) {
       return jsonError('RATE_LIMITED', 'Too many caption generation requests', 429);
     }
 
-    const allowance = await checkPlanAllowance(supabase, user.id, 'ai_post');
+    const allowance = await checkPlanAllowance(user.id, 'ai_post');
     if (!allowance.allowed) {
       return jsonError('PLAN_LIMIT_REACHED', allowance.reason || 'Plan limit reached', 403);
     }
@@ -35,14 +38,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const parsed = captionSchema.parse(body);
 
-    const { data: business, error: bizError } = await supabase
-      .from('businesses')
-      .select('*')
-      .eq('id', parsed.business_id)
-      .eq('user_id', user.id)
-      .single();
+    const bizCol = await getCollection<Business>('businesses');
+    const business = await bizCol.findOne({ id: parsed.business_id, user_id: user.id });
 
-    if (bizError || !business) {
+    if (!business) {
       return jsonError('NOT_FOUND', 'Business not found', 404);
     }
 
@@ -54,53 +53,60 @@ export async function POST(request: NextRequest) {
       language: parsed.language,
     });
 
-    let postRow;
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    let postRow: ContentPost | null = null;
+
     if (parsed.post_id) {
-      const { data, error } = await supabase
-        .from('content_posts')
-        .update({
-          headline: creative.headline,
-          caption: creative.caption,
-          hashtags: creative.hashtags,
-          cta: creative.cta,
-          image_prompt: creative.image_prompt,
-          video_script: creative.video_script || null,
-          status: 'pending_approval',
-        })
-        .eq('id', parsed.post_id)
-        .eq('user_id', user.id)
-        .select('*')
-        .single();
-      if (error) return jsonError('DB_ERROR', error.message, 500);
-      postRow = data;
+      postRow = await postsCol.findOneAndUpdate(
+        { id: parsed.post_id, user_id: user.id },
+        {
+          $set: {
+            headline: creative.headline,
+            caption: creative.caption,
+            hashtags: creative.hashtags,
+            cta: creative.cta,
+            image_prompt: creative.image_prompt,
+            video_script: creative.video_script || null,
+            status: 'pending_approval',
+          },
+        },
+        { returnDocument: 'after' }
+      );
+      if (!postRow) {
+        return jsonError('NOT_FOUND', 'Post not found', 404);
+      }
     } else {
-      const { data, error } = await supabase
-        .from('content_posts')
-        .insert({
-          user_id: user.id,
-          business_id: business.id,
-          topic: parsed.topic,
-          headline: creative.headline,
-          caption: creative.caption,
-          hashtags: creative.hashtags,
-          cta: creative.cta,
-          image_prompt: creative.image_prompt,
-          video_script: creative.video_script || null,
-          content_type: parsed.format,
-          platforms: parsed.platforms,
-          status: 'pending_approval',
-        })
-        .select('*')
-        .single();
-      if (error) return jsonError('DB_ERROR', error.message, 500);
-      postRow = data;
+      postRow = {
+        id: crypto.randomUUID(),
+        user_id: user.id,
+        business_id: business.id,
+        plan_id: null,
+        topic: parsed.topic,
+        headline: creative.headline,
+        caption: creative.caption,
+        hashtags: creative.hashtags,
+        cta: creative.cta,
+        image_prompt: creative.image_prompt,
+        video_script: creative.video_script || null,
+        content_type: parsed.format,
+        platforms: parsed.platforms,
+        status: 'pending_approval',
+        rejection_reason: null,
+        approved_at: null,
+        approved_by: null,
+        created_at: new Date().toISOString(),
+      };
+      await postsCol.insertOne({ ...postRow });
     }
 
-    await supabase.from('usage_logs').insert({
+    const usageCol = await getCollection('usage_logs');
+    await usageCol.insertOne({
+      id: crypto.randomUUID(),
       user_id: user.id,
       service: 'creative_agent',
       units: usageTokens,
       cost: 0,
+      created_at: new Date().toISOString(),
     });
 
     return jsonSuccess({ post: postRow, creative }, 201);

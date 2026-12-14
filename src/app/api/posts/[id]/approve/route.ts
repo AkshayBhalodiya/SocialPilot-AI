@@ -1,13 +1,16 @@
+import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { inngest } from '@/inngest/client';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { ContentPost, PostingSchedule } from '@/types/database';
 
 const approveSchema = z
   .object({
     scheduled_at: z.string().datetime().optional(),
-    social_account_ids: z.array(z.string().uuid()).optional(),
+    social_account_ids: z.array(z.string().min(1)).optional(),
     timezone: z.string().default('Asia/Kolkata'),
   })
   .optional();
@@ -17,7 +20,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -26,14 +29,10 @@ export async function POST(
     const rawBody = await request.text();
     const parsed = rawBody ? approveSchema.parse(JSON.parse(rawBody)) : undefined;
 
-    const { data: post, error: fetchError } = await supabase
-      .from('content_posts')
-      .select('*')
-      .eq('id', id)
-      .eq('user_id', user.id)
-      .single();
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const post = await postsCol.findOne({ id, user_id: user.id });
 
-    if (fetchError || !post) {
+    if (!post) {
       return jsonError('NOT_FOUND', 'Post not found', 404);
     }
 
@@ -44,50 +43,48 @@ export async function POST(
     const nextStatus =
       parsed?.scheduled_at && parsed.social_account_ids?.length ? 'scheduled' : 'approved';
 
-    const { data: updatedPost, error: updateError } = await supabase
-      .from('content_posts')
-      .update({
-        status: nextStatus,
-        approved_at: new Date().toISOString(),
-        approved_by: user.id,
-        rejection_reason: null,
-      })
-      .eq('id', id)
-      .eq('user_id', user.id)
-      .select('*')
-      .single();
+    const updatedPost = await postsCol.findOneAndUpdate(
+      { id, user_id: user.id },
+      {
+        $set: {
+          status: nextStatus,
+          approved_at: new Date().toISOString(),
+          approved_by: user.id,
+          rejection_reason: null,
+        },
+      },
+      { returnDocument: 'after' }
+    );
 
-    if (updateError || !updatedPost) {
-      return jsonError('DB_ERROR', updateError?.message || 'Failed to approve post', 500);
+    if (!updatedPost) {
+      return jsonError('DB_ERROR', 'Failed to approve post', 500);
     }
 
-    const createdSchedules = [];
+    const createdSchedules: PostingSchedule[] = [];
     if (parsed?.scheduled_at && parsed.social_account_ids?.length) {
+      const schedulesCol = await getCollection<PostingSchedule>('posting_schedules');
       for (const accountId of parsed.social_account_ids) {
-        const { data: sched } = await supabase
-          .from('posting_schedules')
-          .insert({
-            post_id: updatedPost.id,
-            social_account_id: accountId,
-            scheduled_at: parsed.scheduled_at,
-            timezone: parsed.timezone || 'Asia/Kolkata',
-            status: 'pending',
-          })
-          .select('*')
-          .single();
+        const sched: PostingSchedule = {
+          id: crypto.randomUUID(),
+          post_id: updatedPost.id,
+          social_account_id: accountId,
+          scheduled_at: parsed.scheduled_at,
+          timezone: parsed.timezone || 'Asia/Kolkata',
+          status: 'pending',
+          created_at: new Date().toISOString(),
+        };
+        await schedulesCol.insertOne({ ...sched });
+        createdSchedules.push(sched);
 
-        if (sched) {
-          createdSchedules.push(sched);
-          await inngest
-            .send({
-              name: 'socialpilot/post.scheduled',
-              data: {
-                scheduleId: sched.id,
-                scheduledAt: sched.scheduled_at,
-              },
-            })
-            .catch(() => {});
-        }
+        await inngest
+          .send({
+            name: 'socialpilot/post.scheduled',
+            data: {
+              scheduleId: sched.id,
+              scheduledAt: sched.scheduled_at,
+            },
+          })
+          .catch(() => {});
       }
     }
 

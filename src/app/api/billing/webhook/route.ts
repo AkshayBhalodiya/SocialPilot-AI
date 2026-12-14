@@ -1,7 +1,9 @@
+import crypto from 'crypto';
 import { NextRequest } from 'next/server';
+import { getCollection } from '@/lib/db/mongodb';
 import { jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { verifyHmacSha256Signature } from '@/lib/security/encryption';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { Subscription, SubscriptionPlan } from '@/types/database';
 
 export async function POST(request: NextRequest) {
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
@@ -27,21 +29,28 @@ export async function POST(request: NextRequest) {
     const entity = event.payload?.payment?.entity || event.payload?.order?.entity;
     const notes = entity?.notes || {};
     const userId = notes.user_id as string | undefined;
-    const planName = notes.plan_name as string | undefined;
+    const planName = notes.plan_name as SubscriptionPlan | undefined;
 
     if (userId && planName) {
-      const admin = createAdminClient();
       const periodEnd = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+      const subsCol = await getCollection<Subscription>('subscriptions');
 
-      await admin.from('subscriptions').upsert(
+      await subsCol.updateOne(
+        { user_id: userId },
         {
-          user_id: userId,
-          plan_name: planName,
-          status: 'active',
-          provider_subscription_id: String(entity?.id || ''),
-          current_period_end: periodEnd,
+          $set: {
+            plan_name: planName,
+            status: 'active',
+            provider_subscription_id: String(entity?.id || ''),
+            current_period_end: periodEnd,
+          },
+          $setOnInsert: {
+            id: crypto.randomUUID(),
+            user_id: userId,
+            created_at: new Date().toISOString(),
+          },
         },
-        { onConflict: 'user_id' }
+        { upsert: true }
       );
     }
   }

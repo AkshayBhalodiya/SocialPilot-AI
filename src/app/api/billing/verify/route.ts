@@ -1,9 +1,11 @@
+import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { verifyHmacSha256Signature } from '@/lib/security/encryption';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { Subscription } from '@/types/database';
 
 const verifyPaymentSchema = z.object({
   razorpay_order_id: z.string().min(1),
@@ -38,27 +40,26 @@ export async function POST(request: NextRequest) {
       return jsonError('INVALID_SIGNATURE', 'Payment signature verification failed', 400);
     }
 
-    const admin = createAdminClient();
     const periodEnd = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+    const subsCol = await getCollection<Subscription>('subscriptions');
 
-    const { data: subscription, error } = await admin
-      .from('subscriptions')
-      .upsert(
-        {
-          user_id: user.id,
+    const subscription = await subsCol.findOneAndUpdate(
+      { user_id: user.id },
+      {
+        $set: {
           plan_name: parsed.plan_name,
           status: 'active',
           provider_subscription_id: parsed.razorpay_payment_id,
           current_period_end: periodEnd,
         },
-        { onConflict: 'user_id' }
-      )
-      .select('*')
-      .single();
-
-    if (error) {
-      return jsonError('DB_ERROR', error.message, 500);
-    }
+        $setOnInsert: {
+          id: crypto.randomUUID(),
+          user_id: user.id,
+          created_at: new Date().toISOString(),
+        },
+      },
+      { upsert: true, returnDocument: 'after' }
+    );
 
     return jsonSuccess({ subscription });
   } catch (err) {

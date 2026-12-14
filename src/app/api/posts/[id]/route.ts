@@ -1,7 +1,9 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { ContentPost } from '@/types/database';
 
 const patchPostSchema = z.object({
   topic: z.string().min(1).optional(),
@@ -18,7 +20,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -27,27 +29,25 @@ export async function PATCH(
     const body = await request.json();
     const parsed = patchPostSchema.parse(body);
 
-    // Editing content resets approval so modified content must be re-approved
-    const updatePayload = {
-      ...parsed,
-      status: 'pending_approval',
-      approved_at: null,
-      approved_by: null,
-    };
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const updated = await postsCol.findOneAndUpdate(
+      { id, user_id: user.id },
+      {
+        $set: {
+          ...parsed,
+          status: 'pending_approval',
+          approved_at: null,
+          approved_by: null,
+        },
+      },
+      { returnDocument: 'after' }
+    );
 
-    const { data, error } = await supabase
-      .from('content_posts')
-      .update(updatePayload)
-      .eq('id', id)
-      .eq('user_id', user.id)
-      .select('*')
-      .single();
-
-    if (error || !data) {
+    if (!updated) {
       return jsonError('NOT_FOUND', 'Post not found or update failed', 404);
     }
 
-    return jsonSuccess({ post: data });
+    return jsonSuccess({ post: updated });
   } catch (err) {
     return handleApiError(err);
   }
@@ -58,22 +58,14 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
 
     const { id } = await context.params;
-
-    const { error } = await supabase
-      .from('content_posts')
-      .delete()
-      .eq('id', id)
-      .eq('user_id', user.id);
-
-    if (error) {
-      return jsonError('DB_ERROR', error.message, 500);
-    }
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    await postsCol.deleteOne({ id, user_id: user.id });
 
     return jsonSuccess({ deleted: true });
   } catch (err) {

@@ -1,10 +1,17 @@
-import {
-  publishToFacebookPage,
-  publishToInstagram,
-} from '@/lib/meta/client';
+import crypto from 'crypto';
+import { claimPublishingJob, getCollection } from '@/lib/db/mongodb';
+import { createSignedMediaUrl } from '@/lib/media/storage';
+import { publishToFacebookPage, publishToInstagram } from '@/lib/meta/client';
 import { decryptToken } from '@/lib/security/encryption';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { SocialPlatform } from '@/types/database';
+import {
+  ContentPost,
+  MediaAsset,
+  PostingSchedule,
+  PublishingJob,
+  PublishingLog,
+  SocialAccount,
+  SocialPlatform,
+} from '@/types/database';
 
 export interface PublishExecutionResult {
   published: boolean;
@@ -15,27 +22,21 @@ export interface PublishExecutionResult {
 
 /**
  * Executes a scheduled post publication with mandatory server-side
- * human-approval verification, idempotent job claiming, and full audit logging.
+ * human-approval verification, atomic MongoDB job claiming, and full audit logging.
  */
 export async function executeScheduledPublish(
   scheduleId: string
 ): Promise<PublishExecutionResult> {
-  const admin = createAdminClient();
+  const schedulesCol = await getCollection<PostingSchedule>('posting_schedules');
+  const postsCol = await getCollection<ContentPost>('content_posts');
+  const assetsCol = await getCollection<MediaAsset>('media_assets');
+  const accountsCol = await getCollection<SocialAccount>('social_accounts');
+  const jobsCol = await getCollection<PublishingJob>('publishing_jobs');
+  const logsCol = await getCollection<PublishingLog>('publishing_logs');
 
   // 1. Load schedule, post, media assets, and social account
-  const { data: schedule, error: schedError } = await admin
-    .from('posting_schedules')
-    .select(
-      `
-      *,
-      post:content_posts(*, media_assets(*)),
-      social_account:social_accounts(*)
-    `
-    )
-    .eq('id', scheduleId)
-    .single();
-
-  if (schedError || !schedule) {
+  const schedule = await schedulesCol.findOne({ id: scheduleId });
+  if (!schedule) {
     throw new Error(`Schedule ${scheduleId} not found`);
   }
 
@@ -47,8 +48,11 @@ export async function executeScheduledPublish(
     return { published: false, skipped: true, reason: 'Schedule already completed' };
   }
 
-  const post = schedule.post;
-  const account = schedule.social_account;
+  const [post, account, assets] = await Promise.all([
+    postsCol.findOne({ id: schedule.post_id }),
+    accountsCol.findOne({ id: schedule.social_account_id }),
+    assetsCol.find({ post_id: schedule.post_id }).toArray(),
+  ]);
 
   if (!post || !account) {
     throw new Error('Schedule missing linked post or social account');
@@ -74,10 +78,7 @@ export async function executeScheduledPublish(
   }
 
   if (account.token_expires_at && new Date(account.token_expires_at) <= new Date()) {
-    await admin
-      .from('social_accounts')
-      .update({ status: 'expired' })
-      .eq('id', account.id);
+    await accountsCol.updateOne({ id: account.id }, { $set: { status: 'expired' } });
     throw new Error('Social account OAuth token has expired');
   }
 
@@ -94,18 +95,9 @@ export async function executeScheduledPublish(
     throw new Error('Publishing blocked: post caption is empty');
   }
 
-  const assets = Array.isArray(post.media_assets) ? post.media_assets : [];
   let mediaUrl: string | undefined;
-
   if (assets.length > 0) {
-    const primaryAsset = assets[0];
-    const { data: signed, error: signError } = await admin.storage
-      .from('socialpilot-media')
-      .createSignedUrl(primaryAsset.storage_path, 1800);
-    if (signError || !signed?.signedUrl) {
-      throw new Error('Failed to generate signed URL for media asset');
-    }
-    mediaUrl = signed.signedUrl;
+    mediaUrl = createSignedMediaUrl(assets[0].id, 1800);
   }
 
   if (account.platform === 'instagram' && !mediaUrl) {
@@ -114,21 +106,7 @@ export async function executeScheduledPublish(
 
   // 5. Atomic Idempotent Job Claim
   const idempotencyKey = `publish:${schedule.id}:${post.id}:${account.id}`;
-  const { data: claimRows, error: claimError } = await admin.rpc('claim_publishing_job', {
-    p_schedule_id: schedule.id,
-    p_idempotency_key: idempotencyKey,
-  });
-
-  if (claimError || !claimRows || claimRows.length === 0) {
-    throw new Error(`Failed to claim publishing job: ${claimError?.message}`);
-  }
-
-  const claim = claimRows[0] as {
-    job_id: string;
-    claimed: boolean;
-    current_status: string;
-    attempt_count: number;
-  };
+  const claim = await claimPublishingJob(schedule.id, idempotencyKey);
 
   if (!claim.claimed) {
     return {
@@ -138,9 +116,8 @@ export async function executeScheduledPublish(
     };
   }
 
-  // Mark post and schedule as processing
-  await admin.from('content_posts').update({ status: 'publishing' }).eq('id', post.id);
-  await admin.from('posting_schedules').update({ status: 'processing' }).eq('id', schedule.id);
+  await postsCol.updateOne({ id: post.id }, { $set: { status: 'publishing' } });
+  await schedulesCol.updateOne({ id: schedule.id }, { $set: { status: 'processing' } });
 
   // 6. Decrypt token and call Meta Graph API
   const accessToken = decryptToken(account.encrypted_access_token);
@@ -162,29 +139,23 @@ export async function executeScheduledPublish(
 
     const publishedAt = new Date().toISOString();
 
-    await admin.from('publishing_logs').insert({
+    await logsCol.insertOne({
+      id: crypto.randomUUID(),
       job_id: claim.job_id,
       platform,
       external_post_id: publishRes.externalPostId,
       response: publishRes.rawResponse,
       status: 'published',
       published_at: publishedAt,
+      created_at: publishedAt,
     });
 
-    await admin
-      .from('publishing_jobs')
-      .update({ status: 'completed', last_error: null })
-      .eq('id', claim.job_id);
-
-    await admin
-      .from('posting_schedules')
-      .update({ status: 'completed' })
-      .eq('id', schedule.id);
-
-    await admin
-      .from('content_posts')
-      .update({ status: 'published' })
-      .eq('id', post.id);
+    await jobsCol.updateOne(
+      { id: claim.job_id },
+      { $set: { status: 'completed', last_error: null } }
+    );
+    await schedulesCol.updateOne({ id: schedule.id }, { $set: { status: 'completed' } });
+    await postsCol.updateOne({ id: post.id }, { $set: { status: 'published' } });
 
     return {
       published: true,
@@ -193,29 +164,23 @@ export async function executeScheduledPublish(
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown publishing error';
 
-    await admin.from('publishing_logs').insert({
+    await logsCol.insertOne({
+      id: crypto.randomUUID(),
       job_id: claim.job_id,
       platform,
       external_post_id: null,
       response: { error: message },
       status: 'failed',
       published_at: null,
+      created_at: new Date().toISOString(),
     });
 
-    await admin
-      .from('publishing_jobs')
-      .update({ status: 'failed', last_error: message })
-      .eq('id', claim.job_id);
-
-    await admin
-      .from('posting_schedules')
-      .update({ status: 'failed' })
-      .eq('id', schedule.id);
-
-    await admin
-      .from('content_posts')
-      .update({ status: 'failed' })
-      .eq('id', post.id);
+    await jobsCol.updateOne(
+      { id: claim.job_id },
+      { $set: { status: 'failed', last_error: message } }
+    );
+    await schedulesCol.updateOne({ id: schedule.id }, { $set: { status: 'failed' } });
+    await postsCol.updateOne({ id: post.id }, { $set: { status: 'failed' } });
 
     throw err;
   }

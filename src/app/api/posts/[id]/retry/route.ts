@@ -1,28 +1,25 @@
 import { NextRequest } from 'next/server';
 import { inngest } from '@/inngest/client';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { ContentPost, PostingSchedule } from '@/types/database';
 
 export async function POST(
   _request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
 
     const { id } = await context.params;
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const post = await postsCol.findOne({ id, user_id: user.id });
 
-    const { data: post, error: postError } = await supabase
-      .from('content_posts')
-      .select('id, user_id, status, approved_at, approved_by')
-      .eq('id', id)
-      .eq('user_id', user.id)
-      .single();
-
-    if (postError || !post) {
+    if (!post) {
       return jsonError('NOT_FOUND', 'Post not found', 404);
     }
 
@@ -38,28 +35,26 @@ export async function POST(
       );
     }
 
-    const { data: schedules } = await supabase
-      .from('posting_schedules')
-      .select('id, status')
-      .eq('post_id', post.id)
-      .eq('status', 'failed');
+    const schedulesCol = await getCollection<PostingSchedule>('posting_schedules');
+    const schedules = await schedulesCol
+      .find({ post_id: post.id, status: 'failed' })
+      .toArray();
 
-    if (!schedules || schedules.length === 0) {
+    if (schedules.length === 0) {
       return jsonError('NOT_FOUND', 'No failed schedules found for this post', 404);
     }
 
     const immediateIso = new Date().toISOString();
-    await supabase
-      .from('content_posts')
-      .update({ status: 'scheduled' })
-      .eq('id', post.id)
-      .eq('user_id', user.id);
+    await postsCol.updateOne(
+      { id: post.id, user_id: user.id },
+      { $set: { status: 'scheduled' } }
+    );
 
     for (const sched of schedules) {
-      await supabase
-        .from('posting_schedules')
-        .update({ status: 'pending', scheduled_at: immediateIso })
-        .eq('id', sched.id);
+      await schedulesCol.updateOne(
+        { id: sched.id },
+        { $set: { status: 'pending', scheduled_at: immediateIso } }
+      );
 
       await inngest
         .send({

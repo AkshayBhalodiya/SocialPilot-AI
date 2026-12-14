@@ -1,40 +1,35 @@
 import { NextRequest } from 'next/server';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
 import {
   analyzePerformanceFeedback,
   PostWithAnalyticsRow,
 } from '@/services/ai/analytics-agent';
+import { ContentPost, PostAnalytics } from '@/types/database';
 
 export async function GET(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
 
     const includeAi = request.nextUrl.searchParams.get('ai') === 'true';
 
-    const { data: posts, error } = await supabase
-      .from('content_posts')
-      .select(
-        `
-        id,
-        topic,
-        content_type,
-        status,
-        created_at,
-        post_analytics(reach, impressions, likes, comments, shares, saves, recorded_at)
-      `
-      )
-      .eq('user_id', user.id)
-      .eq('status', 'published')
-      .order('created_at', { ascending: false })
-      .limit(50);
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const posts = await postsCol
+      .find({ user_id: user.id, status: 'published' })
+      .sort({ created_at: -1 })
+      .limit(50)
+      .toArray();
 
-    if (error) {
-      return jsonError('DB_ERROR', error.message, 500);
-    }
+    const postIds = posts.map((p) => p.id);
+    const analyticsCol = await getCollection<PostAnalytics>('post_analytics');
+    const allAnalytics =
+      postIds.length > 0
+        ? await analyticsCol.find({ post_id: { $in: postIds } }).toArray()
+        : [];
 
     let totalReach = 0;
     let totalImpressions = 0;
@@ -43,8 +38,8 @@ export async function GET(request: NextRequest) {
     let totalShares = 0;
     let totalSaves = 0;
 
-    const rowsForAgent: PostWithAnalyticsRow[] = (posts ?? []).map((p) => {
-      const analytics = Array.isArray(p.post_analytics) ? p.post_analytics : [];
+    const rowsForAgent: PostWithAnalyticsRow[] = posts.map((p) => {
+      const analytics = allAnalytics.filter((a) => a.post_id === p.id);
       for (const a of analytics) {
         totalReach += a.reach || 0;
         totalImpressions += a.impressions || 0;
@@ -70,7 +65,7 @@ export async function GET(request: NextRequest) {
 
     return jsonSuccess({
       summary: {
-        published_count: posts?.length ?? 0,
+        published_count: posts.length,
         total_reach: totalReach,
         total_impressions: totalImpressions,
         total_engagement: totalLikes + totalComments + totalShares + totalSaves,
@@ -79,7 +74,7 @@ export async function GET(request: NextRequest) {
         shares: totalShares,
         saves: totalSaves,
       },
-      posts: posts ?? [],
+      posts,
       recommendations,
     });
   } catch (err) {

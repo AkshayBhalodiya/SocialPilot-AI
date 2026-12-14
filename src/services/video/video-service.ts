@@ -1,18 +1,18 @@
 import { execFile } from 'child_process';
+import crypto from 'crypto';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
+import { getCollection } from '@/lib/db/mongodb';
+import { createSignedMediaUrl, uploadMediaToGridFS } from '@/lib/media/storage';
 import { generateImageBuffer } from '@/lib/openai/client';
-import { createAdminClient } from '@/lib/supabase/admin';
 import { MediaAsset, VideoScript } from '@/types/database';
 
 const execFileAsync = promisify(execFile);
 
 /**
- * Template-based 9:16 Vertical Reel/Video Renderer using FFmpeg.
- * Generates scene visuals (or uses provided image buffers), applies subtitle drawtext
- * / Ken Burns zoompan, encodes H.264/AAC MP4, and uploads to private Supabase Storage.
+ * Template-based 9:16 Vertical Reel/Video Renderer using FFmpeg + MongoDB GridFS.
  */
 export async function renderAndStoreReelVideo(params: {
   userId: string;
@@ -47,7 +47,6 @@ export async function renderAndStoreReelVideo(params: {
         .replace(/[:'\\]/g, '')
         .slice(0, 70);
 
-      // 9:16 vertical 1080x1920 H.264 segment with subtle zoom & subtitle bar
       const vf = [
         'scale=1080:1920:force_original_aspect_ratio=increase',
         'crop=1080:1920',
@@ -101,47 +100,35 @@ export async function renderAndStoreReelVideo(params: {
     ]);
 
     const videoBuffer = await fs.readFile(outputPath);
-    const totalDuration = scenes.reduce((acc, s) => acc + Math.min(10, Math.max(2, s.duration_seconds || 4)), 0);
-    const storagePath = `${params.userId}/${params.postId}/${Date.now()}.mp4`;
+    const totalDuration = scenes.reduce(
+      (acc, s) => acc + Math.min(10, Math.max(2, s.duration_seconds || 4)),
+      0
+    );
 
-    const admin = createAdminClient();
-    const { error: uploadError } = await admin.storage
-      .from('socialpilot-media')
-      .upload(storagePath, videoBuffer, {
-        contentType: 'video/mp4',
-        upsert: false,
-      });
+    const gridFsId = await uploadMediaToGridFS({
+      buffer: videoBuffer,
+      filename: `${params.userId}_${params.postId}_${Date.now()}.mp4`,
+      mimeType: 'video/mp4',
+      metadata: { userId: params.userId, postId: params.postId },
+    });
 
-    if (uploadError) {
-      throw new Error(`Failed to upload rendered video: ${uploadError.message}`);
-    }
-
-    const { data: asset, error: dbError } = await admin
-      .from('media_assets')
-      .insert({
-        post_id: params.postId,
-        storage_path: storagePath,
-        media_type: 'video',
-        mime_type: 'video/mp4',
-        width: 1080,
-        height: 1920,
-        duration_seconds: totalDuration,
-      })
-      .select('*')
-      .single();
-
-    if (dbError || !asset) {
-      throw new Error(`Failed to save video asset record: ${dbError?.message}`);
-    }
-
-    const { data: signed } = await admin.storage
-      .from('socialpilot-media')
-      .createSignedUrl(storagePath, 3600);
-
-    return {
-      asset: asset as MediaAsset,
-      signedUrl: signed?.signedUrl || '',
+    const asset: MediaAsset = {
+      id: crypto.randomUUID(),
+      post_id: params.postId,
+      storage_path: gridFsId,
+      media_type: 'video',
+      mime_type: 'video/mp4',
+      width: 1080,
+      height: 1920,
+      duration_seconds: totalDuration,
+      created_at: new Date().toISOString(),
     };
+
+    const mediaAssets = await getCollection<MediaAsset>('media_assets');
+    await mediaAssets.insertOne({ ...asset });
+
+    const signedUrl = createSignedMediaUrl(asset.id, 3600);
+    return { asset, signedUrl };
   } finally {
     await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }

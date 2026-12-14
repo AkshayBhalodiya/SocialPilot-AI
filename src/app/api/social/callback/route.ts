@@ -1,11 +1,13 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { getCollection } from '@/lib/db/mongodb';
 import {
   exchangeLongLivedToken,
   exchangeMetaCode,
   fetchConnectedMetaAccounts,
 } from '@/lib/meta/client';
 import { encryptToken, verifyOAuthState } from '@/lib/security/encryption';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { SocialAccount } from '@/types/database';
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -28,22 +30,34 @@ export async function GET(request: NextRequest) {
       : new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString();
 
     const accounts = await fetchConnectedMetaAccounts(longToken.access_token);
-    const admin = createAdminClient();
+    const col = await getCollection<SocialAccount>('social_accounts');
+    const now = new Date().toISOString();
 
     for (const acc of accounts) {
       const encrypted = encryptToken(acc.access_token);
-      await admin.from('social_accounts').upsert(
+      await col.updateOne(
         {
           user_id: statePayload.userId,
-          business_id: statePayload.businessId || null,
           platform: acc.platform,
           account_id: acc.account_id,
-          account_name: acc.account_name,
-          encrypted_access_token: encrypted,
-          token_expires_at: expiresAt,
-          status: 'connected',
         },
-        { onConflict: 'user_id,platform,account_id' }
+        {
+          $set: {
+            business_id: statePayload.businessId || null,
+            account_name: acc.account_name,
+            encrypted_access_token: encrypted,
+            token_expires_at: expiresAt,
+            status: 'connected',
+          },
+          $setOnInsert: {
+            id: crypto.randomUUID(),
+            user_id: statePayload.userId,
+            platform: acc.platform,
+            account_id: acc.account_id,
+            created_at: now,
+          },
+        },
+        { upsert: true }
       );
     }
 

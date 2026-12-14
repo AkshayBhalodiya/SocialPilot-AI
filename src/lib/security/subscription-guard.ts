@@ -1,5 +1,5 @@
-import { SupabaseClient } from '@supabase/supabase-js';
-import { SubscriptionPlan } from '@/types/database';
+import { getCollection } from '@/lib/db/mongodb';
+import { Subscription, SubscriptionPlan } from '@/types/database';
 
 export interface PlanLimits {
   maxBusinesses: number;
@@ -49,17 +49,12 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
 
 export type GatedFeature = 'business' | 'ai_post' | 'research' | 'video' | 'scheduling';
 
-export async function getUserPlan(
-  supabase: SupabaseClient,
-  userId: string
-): Promise<SubscriptionPlan> {
-  const { data } = await supabase
-    .from('subscriptions')
-    .select('plan_name, status, current_period_end')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .single();
+export async function getUserPlan(userId: string): Promise<SubscriptionPlan> {
+  const subsCol = await getCollection<Subscription>('subscriptions');
+  const data = await subsCol.findOne(
+    { user_id: userId },
+    { sort: { created_at: -1 } }
+  );
 
   if (!data || data.status !== 'active') {
     return 'free';
@@ -67,15 +62,14 @@ export async function getUserPlan(
   if (data.current_period_end && new Date(data.current_period_end) < new Date()) {
     return 'free';
   }
-  return (data.plan_name as SubscriptionPlan) || 'free';
+  return data.plan_name || 'free';
 }
 
 export async function checkPlanAllowance(
-  supabase: SupabaseClient,
   userId: string,
   feature: GatedFeature
 ): Promise<{ allowed: boolean; plan: SubscriptionPlan; reason?: string }> {
-  const plan = await getUserPlan(supabase, userId);
+  const plan = await getUserPlan(userId);
   const limits = PLAN_LIMITS[plan];
 
   if (feature === 'video' && !limits.allowVideoRendering) {
@@ -103,12 +97,10 @@ export async function checkPlanAllowance(
   }
 
   if (feature === 'business') {
-    const { count } = await supabase
-      .from('businesses')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId);
+    const businessesCol = await getCollection('businesses');
+    const count = await businessesCol.countDocuments({ user_id: userId });
 
-    if ((count ?? 0) >= limits.maxBusinesses) {
+    if (count >= limits.maxBusinesses) {
       return {
         allowed: false,
         plan,
@@ -122,13 +114,13 @@ export async function checkPlanAllowance(
     startOfMonth.setUTCDate(1);
     startOfMonth.setUTCHours(0, 0, 0, 0);
 
-    const { count } = await supabase
-      .from('content_posts')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .gte('created_at', startOfMonth.toISOString());
+    const postsCol = await getCollection('content_posts');
+    const count = await postsCol.countDocuments({
+      user_id: userId,
+      created_at: { $gte: startOfMonth.toISOString() },
+    });
 
-    if ((count ?? 0) >= limits.maxMonthlyAiPosts) {
+    if (count >= limits.maxMonthlyAiPosts) {
       return {
         allowed: false,
         plan,

@@ -1,10 +1,12 @@
 import { NextRequest } from 'next/server';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { ContentPost, PostingSchedule, SocialAccount } from '@/types/database';
 
 export async function GET(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -12,29 +14,60 @@ export async function GET(request: NextRequest) {
     const from = request.nextUrl.searchParams.get('from');
     const to = request.nextUrl.searchParams.get('to');
 
-    let query = supabase
-      .from('posting_schedules')
-      .select(
-        `
-        id,
-        scheduled_at,
-        timezone,
-        status,
-        post:content_posts(id, topic, headline, content_type, status, platforms),
-        social_account:social_accounts(id, platform, account_name)
-      `
-      )
-      .order('scheduled_at', { ascending: true });
+    const postsCol = await getCollection<ContentPost>('content_posts');
+    const userPosts = await postsCol.find({ user_id: user.id }).toArray();
+    const postIds = userPosts.map((p) => p.id);
 
-    if (from) query = query.gte('scheduled_at', from);
-    if (to) query = query.lte('scheduled_at', to);
-
-    const { data: schedules, error } = await query;
-    if (error) {
-      return jsonError('DB_ERROR', error.message, 500);
+    if (postIds.length === 0) {
+      return jsonSuccess({ events: [] });
     }
 
-    return jsonSuccess({ events: schedules ?? [] });
+    const filter: Record<string, unknown> = { post_id: { $in: postIds } };
+    if (from || to) {
+      const range: Record<string, string> = {};
+      if (from) range.$gte = from;
+      if (to) range.$lte = to;
+      filter.scheduled_at = range;
+    }
+
+    const schedulesCol = await getCollection<PostingSchedule>('posting_schedules');
+    const schedules = await schedulesCol
+      .find(filter)
+      .sort({ scheduled_at: 1 })
+      .toArray();
+
+    const accountsCol = await getCollection<SocialAccount>('social_accounts');
+    const accounts = await accountsCol.find({ user_id: user.id }).toArray();
+
+    const events = schedules.map((s) => {
+      const post = userPosts.find((p) => p.id === s.post_id);
+      const account = accounts.find((a) => a.id === s.social_account_id);
+      return {
+        id: s.id,
+        scheduled_at: s.scheduled_at,
+        timezone: s.timezone,
+        status: s.status,
+        post: post
+          ? {
+              id: post.id,
+              topic: post.topic,
+              headline: post.headline,
+              content_type: post.content_type,
+              status: post.status,
+              platforms: post.platforms,
+            }
+          : null,
+        social_account: account
+          ? {
+              id: account.id,
+              platform: account.platform,
+              account_name: account.account_name,
+            }
+          : null,
+      };
+    });
+
+    return jsonSuccess({ events });
   } catch (err) {
     return handleApiError(err);
   }

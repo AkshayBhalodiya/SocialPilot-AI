@@ -1,8 +1,10 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
 import { analyzeBusinessProfile } from '@/services/ai/business-agent';
+import { Business } from '@/types/database';
 
 const updateBusinessSchema = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -21,7 +23,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -30,14 +32,10 @@ export async function PATCH(
     const body = await request.json();
     const parsed = updateBusinessSchema.parse(body);
 
-    const { data: existing, error: fetchError } = await supabase
-      .from('businesses')
-      .select('*')
-      .eq('id', id)
-      .eq('user_id', user.id)
-      .single();
+    const col = await getCollection<Business>('businesses');
+    const existing = await col.findOne({ id, user_id: user.id });
 
-    if (fetchError || !existing) {
+    if (!existing) {
       return jsonError('NOT_FOUND', 'Business not found', 404);
     }
 
@@ -57,24 +55,24 @@ export async function PATCH(
         });
         brandProfile = aiRes.profile;
       } catch {
-        // Keep existing brand_profile if optional AI refresh fails
+        // Keep existing profile
       }
     }
 
-    const { data: updated, error: updateError } = await supabase
-      .from('businesses')
-      .update({
-        ...fields,
-        website_url: fields.website_url === '' ? null : fields.website_url,
-        brand_profile: brandProfile,
-      })
-      .eq('id', id)
-      .eq('user_id', user.id)
-      .select('*')
-      .single();
+    const updateDoc: Partial<Business> = {
+      ...fields,
+      website_url: fields.website_url === '' ? null : fields.website_url,
+      brand_profile: brandProfile,
+    };
 
-    if (updateError || !updated) {
-      return jsonError('DB_ERROR', updateError?.message || 'Failed to update business', 500);
+    const updated = await col.findOneAndUpdate(
+      { id, user_id: user.id },
+      { $set: updateDoc },
+      { returnDocument: 'after' }
+    );
+
+    if (!updated) {
+      return jsonError('NOT_FOUND', 'Business not found', 404);
     }
 
     return jsonSuccess({ business: updated });
@@ -88,21 +86,14 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
 
     const { id } = await context.params;
-    const { error } = await supabase
-      .from('businesses')
-      .delete()
-      .eq('id', id)
-      .eq('user_id', user.id);
-
-    if (error) {
-      return jsonError('DB_ERROR', error.message, 500);
-    }
+    const col = await getCollection<Business>('businesses');
+    await col.deleteOne({ id, user_id: user.id });
 
     return jsonSuccess({ deleted: true });
   } catch (err) {

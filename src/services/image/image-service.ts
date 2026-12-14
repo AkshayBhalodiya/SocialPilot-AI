@@ -1,5 +1,7 @@
+import crypto from 'crypto';
+import { getCollection } from '@/lib/db/mongodb';
+import { createSignedMediaUrl, uploadMediaToGridFS } from '@/lib/media/storage';
 import { generateImageBuffer } from '@/lib/openai/client';
-import { createAdminClient } from '@/lib/supabase/admin';
 import { MediaAsset } from '@/types/database';
 
 export async function generateAndStorePostImage(params: {
@@ -22,49 +24,35 @@ export async function generateAndStorePostImage(params: {
   const aspect = params.aspect || 'square';
   const { buffer, mimeType } = await generateImageBuffer(params.prompt, sizeMap[aspect]);
 
-  // Basic image validation
   if (!buffer || buffer.byteLength < 1024) {
     throw new Error('Generated image failed validation (empty or too small)');
   }
 
   const ext = mimeType.includes('jpeg') ? 'jpg' : 'png';
-  const storagePath = `${params.userId}/${params.postId}/${Date.now()}.${ext}`;
+  const filename = `${params.userId}_${params.postId}_${Date.now()}.${ext}`;
 
-  const admin = createAdminClient();
-  const { error: uploadError } = await admin.storage
-    .from('socialpilot-media')
-    .upload(storagePath, buffer, {
-      contentType: mimeType,
-      upsert: false,
-    });
+  const gridFsId = await uploadMediaToGridFS({
+    buffer,
+    filename,
+    mimeType,
+    metadata: { userId: params.userId, postId: params.postId },
+  });
 
-  if (uploadError) {
-    throw new Error(`Failed to upload image to storage: ${uploadError.message}`);
-  }
-
-  const { data: asset, error: dbError } = await admin
-    .from('media_assets')
-    .insert({
-      post_id: params.postId,
-      storage_path: storagePath,
-      media_type: 'image',
-      mime_type: mimeType,
-      width: dimensions[aspect].width,
-      height: dimensions[aspect].height,
-    })
-    .select('*')
-    .single();
-
-  if (dbError || !asset) {
-    throw new Error(`Failed to save media asset record: ${dbError?.message}`);
-  }
-
-  const { data: signed } = await admin.storage
-    .from('socialpilot-media')
-    .createSignedUrl(storagePath, 3600);
-
-  return {
-    asset: asset as MediaAsset,
-    signedUrl: signed?.signedUrl || '',
+  const asset: MediaAsset = {
+    id: crypto.randomUUID(),
+    post_id: params.postId,
+    storage_path: gridFsId,
+    media_type: 'image',
+    mime_type: mimeType,
+    width: dimensions[aspect].width,
+    height: dimensions[aspect].height,
+    duration_seconds: null,
+    created_at: new Date().toISOString(),
   };
+
+  const mediaAssets = await getCollection<MediaAsset>('media_assets');
+  await mediaAssets.insertOne({ ...asset });
+
+  const signedUrl = createSignedMediaUrl(asset.id, 3600);
+  return { asset, signedUrl };
 }

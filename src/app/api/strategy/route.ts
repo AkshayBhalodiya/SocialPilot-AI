@@ -1,12 +1,16 @@
+import crypto from 'crypto';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { getAuthenticatedUser } from '@/lib/auth/session';
+import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { checkRateLimit } from '@/lib/security/rate-limit';
-import { getAuthenticatedUser } from '@/lib/supabase/server';
+import { checkPlanAllowance } from '@/lib/security/subscription-guard';
 import { generateWeeklyStrategy } from '@/services/ai/strategy-agent';
+import { Business, ContentPlan, ContentPost, Profile, ResearchTopic } from '@/types/database';
 
 const strategySchema = z.object({
-  business_id: z.string().uuid('Business ID is required'),
+  business_id: z.string().min(1, 'Business ID is required'),
   platforms: z.array(z.enum(['instagram', 'facebook'])).min(1).default(['instagram', 'facebook']),
   language: z.string().default('Gujarati'),
   planning_period: z.number().int().min(1).max(30).default(7),
@@ -19,7 +23,7 @@ const strategySchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const { supabase, user } = await getAuthenticatedUser();
+    const { user } = await getAuthenticatedUser();
     if (!user) {
       return jsonError('UNAUTHORIZED', 'Authentication required', 401);
     }
@@ -29,32 +33,30 @@ export async function POST(request: NextRequest) {
       return jsonError('RATE_LIMITED', 'Too many strategy requests', 429);
     }
 
+    const allowance = await checkPlanAllowance(user.id, 'ai_post');
+    if (!allowance.allowed) {
+      return jsonError('PLAN_LIMIT_REACHED', allowance.reason || 'Plan limit reached', 403);
+    }
+
     const body = await request.json();
     const parsed = strategySchema.parse(body);
 
-    const { data: business, error: bizError } = await supabase
-      .from('businesses')
-      .select('*')
-      .eq('id', parsed.business_id)
-      .eq('user_id', user.id)
-      .single();
+    const bizCol = await getCollection<Business>('businesses');
+    const business = await bizCol.findOne({ id: parsed.business_id, user_id: user.id });
 
-    if (bizError || !business) {
+    if (!business) {
       return jsonError('NOT_FOUND', 'Business not found', 404);
     }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('timezone')
-      .eq('id', user.id)
-      .single();
+    const profilesCol = await getCollection<Profile>('profiles');
+    const profile = await profilesCol.findOne({ id: user.id });
 
-    const { data: researchTopics } = await supabase
-      .from('research_topics')
-      .select('topic, recommended_format, relevance_score')
-      .eq('business_id', business.id)
-      .order('created_at', { ascending: false })
-      .limit(10);
+    const topicsCol = await getCollection<ResearchTopic>('research_topics');
+    const researchTopics = await topicsCol
+      .find({ business_id: business.id })
+      .sort({ created_at: -1 })
+      .limit(10)
+      .toArray();
 
     const { strategy, usageTokens } = await generateWeeklyStrategy({
       business,
@@ -63,53 +65,64 @@ export async function POST(request: NextRequest) {
       planningPeriodDays: parsed.planning_period,
       goal: parsed.goal,
       contentFormats: parsed.content_formats,
-      researchTopics: researchTopics ?? [],
+      researchTopics,
       timezone: profile?.timezone || 'Asia/Kolkata',
     });
 
     const startDate = new Date();
     const endDate = new Date(startDate);
     endDate.setDate(endDate.getDate() + parsed.planning_period);
+    const now = new Date().toISOString();
 
-    const { data: planRow, error: planError } = await supabase
-      .from('content_plans')
-      .insert({
-        business_id: business.id,
-        user_id: user.id,
-        strategy: strategy.strategy_summary,
-        recommended_frequency: strategy.recommended_frequency,
-        start_date: startDate.toISOString().slice(0, 10),
-        end_date: endDate.toISOString().slice(0, 10),
-        status: 'active',
-      })
-      .select('*')
-      .single();
+    const planRow: ContentPlan = {
+      id: crypto.randomUUID(),
+      business_id: business.id,
+      user_id: user.id,
+      strategy: strategy.strategy_summary,
+      recommended_frequency: strategy.recommended_frequency,
+      start_date: startDate.toISOString().slice(0, 10),
+      end_date: endDate.toISOString().slice(0, 10),
+      status: 'active',
+      created_at: now,
+    };
 
-    if (planError || !planRow) {
-      return jsonError('DB_ERROR', planError?.message || 'Failed to save content plan', 500);
-    }
+    const plansCol = await getCollection<ContentPlan>('content_plans');
+    await plansCol.insertOne({ ...planRow });
 
-    // Create initial posts in pending_approval status
-    const postsToInsert = strategy.posts.map((p) => ({
+    const postsToInsert: ContentPost[] = strategy.posts.map((p) => ({
+      id: crypto.randomUUID(),
       user_id: user.id,
       business_id: business.id,
       plan_id: planRow.id,
       topic: p.topic,
+      headline: null,
+      caption: null,
+      hashtags: [],
+      cta: null,
+      image_prompt: null,
+      video_script: null,
       content_type: p.format,
       platforms: parsed.platforms,
       status: 'pending_approval',
+      rejection_reason: null,
+      approved_at: null,
+      approved_by: null,
+      created_at: now,
     }));
 
-    const { data: createdPosts } = await supabase
-      .from('content_posts')
-      .insert(postsToInsert)
-      .select('*');
+    if (postsToInsert.length > 0) {
+      const postsCol = await getCollection<ContentPost>('content_posts');
+      await postsCol.insertMany(postsToInsert.map((p) => ({ ...p })));
+    }
 
-    await supabase.from('usage_logs').insert({
+    const usageCol = await getCollection('usage_logs');
+    await usageCol.insertOne({
+      id: crypto.randomUUID(),
       user_id: user.id,
       service: 'strategy_agent',
       units: usageTokens,
       cost: 0,
+      created_at: now,
     });
 
     return jsonSuccess(
@@ -117,7 +130,7 @@ export async function POST(request: NextRequest) {
         plan_id: planRow.id,
         strategy: strategy.strategy_summary,
         recommended_frequency: strategy.recommended_frequency,
-        posts: (createdPosts ?? []).map((post, idx) => ({
+        posts: postsToInsert.map((post, idx) => ({
           ...post,
           suggested_time: strategy.posts[idx]?.suggested_time,
         })),
