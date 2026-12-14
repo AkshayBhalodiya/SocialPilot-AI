@@ -25,12 +25,29 @@ export default function DashboardPage() {
   const [hasSocial, setHasSocial] = useState(false);
   const [hasResearch, setHasResearch] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [activeBusinessId, setActiveBusinessId] = useState('');
+
+  useEffect(() => {
+    const saved =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('socialpilot_active_business_id') || ''
+        : '';
+    setActiveBusinessId(saved);
+    const handler = (e: Event) => {
+      setActiveBusinessId((e as CustomEvent<string>).detail ?? '');
+    };
+    window.addEventListener('socialpilot:business-changed', handler);
+    return () => window.removeEventListener('socialpilot:business-changed', handler);
+  }, []);
 
   useEffect(() => {
     async function load() {
       try {
+        const postsUrl = activeBusinessId
+          ? `/api/posts?business_id=${encodeURIComponent(activeBusinessId)}`
+          : '/api/posts';
         const [postsRes, analyticsRes, bizRes, socialRes, researchRes] = await Promise.all([
-          fetch('/api/posts'),
+          fetch(postsUrl),
           fetch('/api/analytics'),
           fetch('/api/businesses'),
           fetch('/api/social/connect'),
@@ -59,7 +76,7 @@ export default function DashboardPage() {
       }
     }
     load();
-  }, []);
+  }, [activeBusinessId]);
 
   const totalPosts = posts.length;
   const pendingApprovals = posts.filter((p) => p.status === 'pending_approval').length;

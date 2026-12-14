@@ -192,6 +192,21 @@ function ContentStudioInner() {
     }
   }
 
+  async function handleApplyHashtagSet(tags: string[]) {
+    if (!generatedPost?.id || tags.length === 0) return;
+    const merged = Array.from(new Set([...(generatedPost.hashtags || []), ...tags]));
+    const res = await fetch(`/api/posts/${generatedPost.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hashtags: merged }),
+    });
+    const data = await res.json();
+    if (data.success && data.post) {
+      setGeneratedPost(data.post);
+      setMessage('Saved Brand Kit hashtags added to post.');
+    }
+  }
+
   function togglePlatform(p: SocialPlatform) {
     setPlatforms((prev) =>
       prev.includes(p) ? (prev.length > 1 ? prev.filter((x) => x !== p) : prev) : [...prev, p]
@@ -440,6 +455,23 @@ function ContentStudioInner() {
                     CTA: {generatedPost.cta}
                   </p>
                 )}
+
+                {activeBiz?.brand_kit?.hashtag_sets &&
+                  activeBiz.brand_kit.hashtag_sets.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500">Brand Tags:</span>
+                      {activeBiz.brand_kit.hashtag_sets.map((set) => (
+                        <button
+                          key={set.name}
+                          type="button"
+                          onClick={() => handleApplyHashtagSet(set.tags)}
+                          className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          + {set.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                 {generatedPost.carousel_slides && generatedPost.carousel_slides.length > 0 && (
                   <div className="mt-4 space-y-2 border-t border-slate-200 pt-3">

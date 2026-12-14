@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CalendarDays,
   ChevronLeft,
@@ -46,21 +46,36 @@ export default function CalendarPage() {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'week' | 'list'>('week');
   const [weekOffset, setWeekOffset] = useState(0);
+  const [activeBusinessId, setActiveBusinessId] = useState('');
 
-  async function loadCalendar() {
+  useEffect(() => {
+    const saved =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('socialpilot_active_business_id') || ''
+        : '';
+    setActiveBusinessId(saved);
+    const handler = (e: Event) => {
+      setActiveBusinessId((e as CustomEvent<string>).detail ?? '');
+    };
+    window.addEventListener('socialpilot:business-changed', handler);
+    return () => window.removeEventListener('socialpilot:business-changed', handler);
+  }, []);
+
+  const loadCalendar = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/calendar');
+      const q = activeBusinessId ? `?business_id=${encodeURIComponent(activeBusinessId)}` : '';
+      const res = await fetch(`/api/calendar${q}`);
       const data = await res.json();
       if (data.success) setEvents(data.events || []);
     } finally {
       setLoading(false);
     }
-  }
+  }, [activeBusinessId]);
 
   useEffect(() => {
     loadCalendar();
-  }, []);
+  }, [loadCalendar]);
 
   async function togglePause(scheduleId: string, currentStatus: string) {
     const nextStatus = currentStatus === 'paused' ? 'pending' : 'paused';

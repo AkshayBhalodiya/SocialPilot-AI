@@ -8,6 +8,7 @@ import { generatePostCreative } from '@/services/ai/creative-agent';
 import { analyzeSocialProfile } from '@/services/ai/profile-audit-agent';
 import { generateAndStorePostImage } from '@/services/image/image-service';
 import { sendUserNotification } from '@/services/notifications/notification-service';
+import { renderAndStoreReelVideo } from '@/services/video/video-service';
 import {
   AutopilotConfig,
   Business,
@@ -223,8 +224,29 @@ export async function runDailyAutopilotForUser(
       await topicsCol.updateOne({ id: researchPick.id }, { $set: { status: 'used' } });
     }
 
-    // Generate AI image if enabled or Instagram is targeted
+    // Render 9:16 Reel video if Reel/YouTube is targeted, otherwise generate AI image
+    let mediaCreated = false;
     if (
+      (format === 'reel' || format === 'video' || config.platforms.includes('youtube')) &&
+      creative.video_script
+    ) {
+      try {
+        await renderAndStoreReelVideo({
+          userId,
+          postId,
+          script: creative.video_script,
+          brandName: fallbackBusiness.name,
+          includeVoiceover: true,
+          brandLogoUrl: business?.brand_kit?.logo_url || null,
+        });
+        mediaCreated = true;
+      } catch {
+        mediaCreated = false;
+      }
+    }
+
+    if (
+      !mediaCreated &&
       (config.generate_image || config.platforms.includes('instagram')) &&
       creative.image_prompt
     ) {

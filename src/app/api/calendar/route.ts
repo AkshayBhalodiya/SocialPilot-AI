@@ -13,9 +13,12 @@ export async function GET(request: NextRequest) {
 
     const from = request.nextUrl.searchParams.get('from');
     const to = request.nextUrl.searchParams.get('to');
+    const businessId = request.nextUrl.searchParams.get('business_id');
 
     const postsCol = await getCollection<ContentPost>('content_posts');
-    const userPosts = await postsCol.find({ user_id: user.id }).toArray();
+    const postFilter: Record<string, unknown> = { user_id: user.id };
+    if (businessId) postFilter.business_id = businessId;
+    const userPosts = await postsCol.find(postFilter).toArray();
     const postIds = userPosts.map((p) => p.id);
 
     if (postIds.length === 0) {
