@@ -15,7 +15,7 @@ export default function BusinessPage() {
     industry: '',
     location: '',
     target_audience: '',
-    language: 'Gujarati',
+    language: 'English',
     goals: '',
     website_url: '',
     brand_tone: 'Warm, trustworthy, modern',
@@ -42,7 +42,7 @@ export default function BusinessPage() {
       industry: biz.industry,
       location: biz.location || '',
       target_audience: biz.target_audience || '',
-      language: biz.language || 'Gujarati',
+      language: biz.language || 'English',
       goals: biz.goals || '',
       website_url: biz.website_url || '',
       brand_tone: biz.brand_tone || 'Warm, trustworthy, modern',
@@ -160,7 +160,7 @@ export default function BusinessPage() {
                 required
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="Patel Sweets & Cafe"
+                placeholder="e.g. Sunrise Bistro & Cafe"
                 className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
@@ -277,7 +277,7 @@ export default function BusinessPage() {
               <input
                 value={form.hashtag_set_tags}
                 onChange={(e) => setForm({ ...form, hashtag_set_tags: e.target.value })}
-                placeholder="#AhmedabadFood #GujaratiThali #LocalBusiness"
+                placeholder="e.g. #LocalBusiness #WeekendSpecial #BrandName"
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
               />
             </div>

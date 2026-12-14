@@ -194,7 +194,7 @@ export default function HomePage() {
 
             <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span className="font-semibold text-white">Patel Sweets &amp; Cafe • Ahmedabad</span>
+                <span className="font-semibold text-white">Sunrise Bistro &amp; Cafe</span>
                 <span>Reel / Image • 10:30 AM IST</span>
               </div>
               <div className="mt-3 flex h-36 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600/30 via-violet-600/20 to-amber-500/20 border border-indigo-500/20">
@@ -209,11 +209,11 @@ export default function HomePage() {
                 </div>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-slate-300">
-                &ldquo;આ વીકેન્ડ પર પરિવાર સાથે માણો સ્પેશિયલ ગુજરાતી થાળી અને ગરમાગરમ સ્વીટ્સ!
-                આજે જ ટેબલ બુક કરો.&rdquo;
+                &ldquo;Freshly brewed coffee and weekend chef specials are waiting for you! Reserve
+                your table today and enjoy 15% off on family combos.&rdquo;
               </p>
               <p className="mt-1.5 text-[11px] text-indigo-400">
-                #AhmedabadFood #GujaratiThali #WeekendSpecial
+                #WeekendSpecial #CafeVibes #LocalBusiness
               </p>
 
               <div className="mt-4 flex gap-2 border-t border-slate-800 pt-3">

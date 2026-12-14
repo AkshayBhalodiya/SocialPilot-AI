@@ -32,7 +32,7 @@ function ContentStudioInner() {
   const [topic, setTopic] = useState('');
   const [format, setFormat] = useState<ContentFormat>('image');
   const [platforms, setPlatforms] = useState<SocialPlatform[]>(['instagram', 'facebook']);
-  const [language, setLanguage] = useState('Gujarati');
+  const [language, setLanguage] = useState('English');
   const [includeVoiceover, setIncludeVoiceover] = useState(true);
   const [generatedPost, setGeneratedPost] = useState<ContentPost | null>(null);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
@@ -60,7 +60,7 @@ function ContentStudioInner() {
             : d.businesses[0];
           const chosen = matched || d.businesses[0];
           setSelectedBizId(chosen.id);
-          setLanguage(chosen.language || 'Gujarati');
+          setLanguage(chosen.language || 'English');
         }
         setLoadedBiz(true);
       });
