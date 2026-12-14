@@ -162,7 +162,7 @@ export default function ResearchPage() {
           return (
             <div
               key={topic.id}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs transition hover:border-indigo-200 hover:shadow-md"
+              className="card-elevated flex flex-col justify-between p-5"
             >
               <div>
                 <div className="flex items-start justify-between gap-3">

@@ -130,7 +130,7 @@ export default function CompetitorsPage() {
         {analyses.map((a) => (
           <div
             key={a.id}
-            className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs"
+            className="card-elevated p-6"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <h2 className="text-base font-bold text-slate-900">

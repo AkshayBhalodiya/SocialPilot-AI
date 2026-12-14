@@ -12,14 +12,12 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    setMessage(null);
 
     try {
       const endpoint = mode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
@@ -49,38 +47,47 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-screen bg-slate-950 lg:grid-cols-2">
+    <div className="relative grid min-h-screen overflow-hidden bg-[#070913] lg:grid-cols-2">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.25),transparent_45%),radial-gradient(circle_at_bottom_right,rgba(217,70,239,0.16),transparent_45%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-grid-slate opacity-25" />
+
       {/* Left Brand Panel */}
-      <div className="hidden flex-col justify-between border-r border-slate-800/80 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950/60 p-12 text-slate-100 lg:flex">
-        <Link href="/" className="inline-flex items-center gap-2 text-xs font-medium text-slate-400 hover:text-white">
+      <div className="relative z-10 hidden flex-col justify-between border-r border-white/10 p-12 text-slate-100 lg:flex">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 text-xs font-medium text-slate-400 transition hover:text-white"
+        >
           <ArrowLeft className="h-4 w-4" />
           Back to Home
         </Link>
 
         <div className="max-w-md">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-600/30">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-xl shadow-indigo-500/30">
             <Sparkles className="h-6 w-6" />
           </div>
           <h2 className="mt-6 text-3xl font-extrabold tracking-tight text-white">
-            Your AI Social Media Team — Under Your Control
+            Your AI Social Media Studio —{' '}
+            <span className="bg-gradient-to-r from-indigo-400 to-fuchsia-400 bg-clip-text text-transparent">
+              Under Your Control
+            </span>
           </h2>
           <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Automate topic research, weekly content planning, Gujarati/Hindi/English captions, AI
-            images, and 9:16 Reels while keeping 100% approval control.
+            Automate market research, profile scoring, competitor analysis, multi-slide carousels,
+            and 9:16 Reels while keeping 100% approval control.
           </p>
 
-          <ul className="mt-8 space-y-3 text-sm text-slate-300">
-            <li className="flex items-center gap-2.5">
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+          <ul className="mt-8 space-y-3.5 text-sm text-slate-300">
+            <li className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
               Mandatory Human Approval before every publish
             </li>
-            <li className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4 text-indigo-400" />
-              AES-256 encrypted Meta OAuth tokens
+            <li className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-indigo-400" />
+              AES-256 encrypted OAuth tokens &amp; MongoDB isolation
             </li>
-            <li className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4 text-indigo-400" />
-              Instagram Professional &amp; Facebook Page support
+            <li className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-fuchsia-400" />
+              Instagram, Facebook, LinkedIn &amp; YouTube Shorts
             </li>
           </ul>
         </div>
@@ -89,17 +96,20 @@ export default function LoginPage() {
       </div>
 
       {/* Right Auth Card */}
-      <div className="flex flex-col items-center justify-center px-4 py-12 sm:px-6">
+      <div className="relative z-10 flex flex-col items-center justify-center px-4 py-12 sm:px-6">
         <div className="mb-6 w-full max-w-md lg:hidden">
-          <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white"
+          >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Home
           </Link>
         </div>
 
-        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
+        <div className="w-full max-w-md rounded-3xl border border-white/15 bg-white/[0.05] p-8 shadow-2xl backdrop-blur-2xl">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/25">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
@@ -110,12 +120,14 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-2 rounded-xl bg-slate-950 p-1">
+          <div className="mt-6 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-[#070913]/80 p-1">
             <button
               type="button"
               onClick={() => setMode('login')}
-              className={`rounded-lg py-2 text-sm font-medium transition ${
-                mode === 'login' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+              className={`rounded-lg py-2 text-sm font-semibold transition ${
+                mode === 'login'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               Sign In
@@ -123,8 +135,10 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => setMode('signup')}
-              className={`rounded-lg py-2 text-sm font-medium transition ${
-                mode === 'signup' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+              className={`rounded-lg py-2 text-sm font-semibold transition ${
+                mode === 'signup'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
               Sign Up
@@ -134,32 +148,32 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             {mode === 'signup' && (
               <div>
-                <label className="block text-xs font-medium text-slate-300">Full Name</label>
+                <label className="block text-xs font-semibold text-slate-300">Full Name</label>
                 <input
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Akshay Patel"
-                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                  placeholder="Alex Morgan"
+                  className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#070913]/70 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-400 focus:outline-none"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-medium text-slate-300">Email</label>
+              <label className="block text-xs font-semibold text-slate-300">Email</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@business.com"
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#070913]/70 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-400 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300">Password</label>
+              <label className="block text-xs font-semibold text-slate-300">Password</label>
               <input
                 type="password"
                 required
@@ -167,37 +181,32 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+                className="mt-1.5 w-full rounded-xl border border-white/15 bg-[#070913]/70 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-400 focus:outline-none"
               />
             </div>
 
             {error && (
-              <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
                 {error}
-              </p>
-            )}
-            {message && (
-              <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-                {message}
               </p>
             )}
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-lg bg-indigo-600 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-60"
+              className="w-full rounded-xl bg-gradient-to-r from-indigo-500 via-violet-500 to-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:brightness-110 disabled:opacity-60"
             >
               {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
             </button>
           </form>
 
-          <p className="mt-6 text-center text-[11px] text-slate-500">
+          <p className="mt-6 text-center text-[11px] text-slate-400">
             By continuing, you agree to our{' '}
-            <Link href="/terms" className="text-slate-300 underline">
+            <Link href="/terms" className="text-slate-200 underline">
               Terms
             </Link>{' '}
             and{' '}
-            <Link href="/privacy" className="text-slate-300 underline">
+            <Link href="/privacy" className="text-slate-200 underline">
               Privacy Policy
             </Link>
             .

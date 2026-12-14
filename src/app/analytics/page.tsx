@@ -83,7 +83,7 @@ export default function AnalyticsPage() {
           return (
             <div
               key={card.label}
-              className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs"
+              className="card-elevated flex items-center justify-between p-5"
             >
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">

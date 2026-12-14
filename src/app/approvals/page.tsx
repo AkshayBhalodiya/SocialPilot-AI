@@ -277,7 +277,7 @@ export default function ApprovalsPage() {
             return (
               <div
                 key={post.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs transition hover:border-indigo-200"
+                className="card-elevated flex flex-col justify-between p-5"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">

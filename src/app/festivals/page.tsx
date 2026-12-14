@@ -100,7 +100,7 @@ export default function FestivalsPage() {
         {festivals.map((f) => (
           <div
             key={f.name}
-            className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs"
+            className="card-elevated flex flex-col justify-between p-5"
           >
             <div>
               <div className="flex items-center justify-between">
