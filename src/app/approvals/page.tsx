@@ -26,10 +26,26 @@ export default function ApprovalsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [suggestingId, setSuggestingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activeBusinessId, setActiveBusinessId] = useState<string>('');
+
+  useEffect(() => {
+    const saved =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('socialpilot_active_business_id') || ''
+        : '';
+    setActiveBusinessId(saved);
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail ?? '';
+      setActiveBusinessId(detail);
+    };
+    window.addEventListener('socialpilot:business-changed', handler);
+    return () => window.removeEventListener('socialpilot:business-changed', handler);
+  }, []);
 
   const loadData = useCallback(async () => {
+    const bizParam = activeBusinessId ? `&business_id=${encodeURIComponent(activeBusinessId)}` : '';
     const [postsRes, accRes] = await Promise.all([
-      fetch(`/api/posts?status=${activeTab}`),
+      fetch(`/api/posts?status=${activeTab}${bizParam}`),
       fetch('/api/social/connect'),
     ]);
     const pData = await postsRes.json();
@@ -40,7 +56,7 @@ export default function ApprovalsPage() {
         (aData.accounts || []).filter((a: SocialAccount) => a.status === 'connected')
       );
     }
-  }, [activeTab]);
+  }, [activeTab, activeBusinessId]);
 
   useEffect(() => {
     loadData();
@@ -463,7 +479,12 @@ export default function ApprovalsPage() {
                 )}
 
                 {activeTab === 'failed' && (
-                  <div className="mt-4 border-t border-slate-100 pt-3">
+                  <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
+                    {(post as ContentPost & { last_error?: string | null }).last_error && (
+                      <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        Error: {(post as ContentPost & { last_error?: string | null }).last_error}
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleRetry(post.id)}

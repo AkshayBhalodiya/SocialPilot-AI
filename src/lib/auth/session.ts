@@ -13,8 +13,15 @@ function getJwtSecretKey(): Uint8Array {
   const secret =
     process.env.JWT_SECRET ||
     process.env.TOKEN_ENCRYPTION_KEY ||
-    process.env.OAUTH_STATE_SECRET ||
-    'dev-fallback-jwt-secret-change-in-production';
+    process.env.OAUTH_STATE_SECRET;
+
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('JWT_SECRET must be configured in production');
+    }
+    return new TextEncoder().encode('dev-fallback-jwt-secret-change-in-production');
+  }
+
   return new TextEncoder().encode(secret);
 }
 

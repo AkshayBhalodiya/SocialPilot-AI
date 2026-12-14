@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, CreditCard, Loader2, Sparkles } from 'lucide-react';
+import { Activity, Check, CreditCard, Loader2, Sparkles } from 'lucide-react';
 import { AppShell } from '@/components/dashboard/AppShell';
 import { Subscription } from '@/types/database';
 
@@ -13,18 +13,49 @@ const PLANS = [
   { id: 'agency', name: 'Agency', price: '₹2,999/mo', desc: 'Multiple Client Accounts', features: ['25 Client Accounts', '1,500 AI Posts/mo', 'Priority Publishing'] },
 ] as const;
 
+interface UsageRow {
+  id?: string;
+  service: string;
+  units: number;
+  created_at: string;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+  }
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(false);
+    if (window.Razorpay) return resolve(true);
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function BillingPage() {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [usage, setUsage] = useState<UsageRow[]>([]);
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  async function loadBilling() {
+    const r = await fetch('/api/billing/checkout');
+    const d = await r.json();
+    if (d.success) {
+      setSubscription(d.subscription);
+      setUsage(d.usage || []);
+    }
+  }
+
   useEffect(() => {
-    fetch('/api/billing/checkout')
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.success) setSubscription(d.subscription);
-      });
+    loadBilling();
   }, []);
 
   async function handleUpgrade(planId: string) {
@@ -40,9 +71,47 @@ export default function BillingPage() {
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.error?.message || 'Checkout initialization failed');
-      setMessage(
-        `Razorpay order ${data.order_id} created for ${planId.toUpperCase()} (${data.amount / 100} INR). Complete payment via Razorpay Checkout.`
-      );
+
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        setMessage(
+          `Order ${data.order_id} created (${data.amount / 100} INR). Razorpay Checkout script could not load in this environment.`
+        );
+        return;
+      }
+
+      const rzp = new window.Razorpay({
+        key: data.key_id,
+        amount: data.amount,
+        currency: data.currency,
+        name: 'SocialPilot AI',
+        description: `${planId.toUpperCase()} Monthly Plan`,
+        order_id: data.order_id,
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          const verifyRes = await fetch('/api/billing/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...response,
+              plan_name: planId,
+            }),
+          });
+          const verifyData = await verifyRes.json();
+          if (verifyData.success) {
+            setMessage(`Successfully upgraded to ${planId.toUpperCase()} plan!`);
+            await loadBilling();
+          } else {
+            setError(verifyData.error?.message || 'Payment verification failed');
+          }
+        },
+        theme: { color: '#4f46e5' },
+      });
+
+      rzp.open();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Checkout error');
     } finally {
@@ -130,6 +199,42 @@ export default function BillingPage() {
             </div>
           );
         })}
+      </div>
+
+      {/* Recent AI Usage History */}
+      <div className="mt-8 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs">
+        <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+          <Activity className="h-4 w-4 text-indigo-600" />
+          Recent AI Usage Log
+        </h2>
+        {usage.length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500">No AI usage recorded yet.</p>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-100 text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4 font-semibold">Service / Agent</th>
+                  <th className="py-2 pr-4 font-semibold">Units (Tokens / Renders)</th>
+                  <th className="py-2 font-semibold">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {usage.map((u, idx) => (
+                  <tr key={u.id || idx}>
+                    <td className="py-2.5 pr-4 font-medium text-slate-800 capitalize">
+                      {u.service.replace(/_/g, ' ')}
+                    </td>
+                    <td className="py-2.5 pr-4 tabular-nums text-slate-600">{u.units}</td>
+                    <td className="py-2.5 text-slate-500">
+                      {new Date(u.created_at).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </AppShell>
   );

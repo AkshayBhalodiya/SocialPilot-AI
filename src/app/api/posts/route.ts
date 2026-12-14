@@ -5,7 +5,7 @@ import { getAuthenticatedUser } from '@/lib/auth/session';
 import { getCollection } from '@/lib/db/mongodb';
 import { createSignedMediaUrl } from '@/lib/media/storage';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
-import { ContentPost, MediaAsset, PostingSchedule } from '@/types/database';
+import { ContentPost, MediaAsset, PostingSchedule, PublishingJob } from '@/types/database';
 
 const createPostSchema = z.object({
   business_id: z.string().min(1),
@@ -49,13 +49,27 @@ export async function GET(request: NextRequest) {
         : [],
     ]);
 
-    const enriched = posts.map((post) => ({
-      ...post,
-      media_assets: assets
-        .filter((a) => a.post_id === post.id)
-        .map((a) => ({ ...a, signed_url: createSignedMediaUrl(a.id, 3600) })),
-      posting_schedules: schedules.filter((s) => s.post_id === post.id),
-    }));
+    const scheduleIds = schedules.map((s) => s.id);
+    const jobs =
+      scheduleIds.length > 0
+        ? await (await getCollection<PublishingJob>('publishing_jobs'))
+            .find({ schedule_id: { $in: scheduleIds } })
+            .toArray()
+        : [];
+
+    const enriched = posts.map((post) => {
+      const postSchedules = schedules.filter((s) => s.post_id === post.id);
+      const postSchedIds = new Set(postSchedules.map((s) => s.id));
+      const latestJob = jobs.find((j) => postSchedIds.has(j.schedule_id));
+      return {
+        ...post,
+        media_assets: assets
+          .filter((a) => a.post_id === post.id)
+          .map((a) => ({ ...a, signed_url: createSignedMediaUrl(a.id, 3600) })),
+        posting_schedules: postSchedules,
+        last_error: latestJob?.last_error || null,
+      };
+    });
 
     return jsonSuccess({ posts: enriched });
   } catch (err) {
