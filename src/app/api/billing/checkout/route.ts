@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getAuthenticatedUser } from '@/lib/auth/session';
 import { getCollection } from '@/lib/db/mongodb';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
+import { getUserPlan, PLAN_LIMITS } from '@/lib/security/subscription-guard';
 import { Subscription } from '@/types/database';
 
 const PLAN_PRICES_PAISE = {
@@ -37,9 +38,31 @@ export async function GET() {
       .limit(20)
       .toArray();
 
+    const planName = await getUserPlan(user.id);
+    const limits = PLAN_LIMITS[planName];
+    const startOfMonth = new Date();
+    startOfMonth.setUTCDate(1);
+    startOfMonth.setUTCHours(0, 0, 0, 0);
+
+    const [businessesUsed, monthlyPostsUsed] = await Promise.all([
+      (await getCollection('businesses')).countDocuments({ user_id: user.id }),
+      (await getCollection('content_posts')).countDocuments({
+        user_id: user.id,
+        created_at: { $gte: startOfMonth.toISOString() },
+      }),
+    ]);
+
     return jsonSuccess({
       subscription: subscription ?? { plan_name: 'free', status: 'active' },
       usage,
+      quota_usage: {
+        plan: planName,
+        businesses_used: businessesUsed,
+        businesses_limit: limits.maxBusinesses,
+        monthly_posts_used: monthlyPostsUsed,
+        monthly_posts_limit: limits.maxMonthlyAiPosts,
+        video_enabled: limits.allowVideoRendering,
+      },
     });
   } catch (err) {
     return handleApiError(err);

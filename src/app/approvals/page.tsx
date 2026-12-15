@@ -1,21 +1,36 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Edit3, Loader2, RotateCcw, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { Check, Edit3, History, Loader2, RotateCcw, Send, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react';
 import { AppShell } from '@/components/dashboard/AppShell';
 import { ContentPost, PostStatus, SocialAccount } from '@/types/database';
 
-const STATUS_TABS: { key: PostStatus; label: string }[] = [
+type TabKey = PostStatus | 'logs';
+
+interface PublishingLogRow {
+  id: string;
+  platform: string | null;
+  external_post_id: string | null;
+  status: string | null;
+  published_at: string | null;
+  created_at: string;
+  post_topic: string | null;
+  last_error: string | null;
+}
+
+const STATUS_TABS: { key: TabKey; label: string }[] = [
   { key: 'pending_approval', label: 'Pending Approval' },
   { key: 'scheduled', label: 'Scheduled' },
   { key: 'published', label: 'Published' },
   { key: 'failed', label: 'Failed' },
   { key: 'rejected', label: 'Rejected' },
+  { key: 'logs', label: 'Publish Logs' },
 ];
 
 export default function ApprovalsPage() {
-  const [activeTab, setActiveTab] = useState<PostStatus>('pending_approval');
+  const [activeTab, setActiveTab] = useState<TabKey>('pending_approval');
   const [posts, setPosts] = useState<ContentPost[]>([]);
+  const [logs, setLogs] = useState<PublishingLogRow[]>([]);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editCaption, setEditCaption] = useState('');
@@ -45,12 +60,17 @@ export default function ApprovalsPage() {
   const loadData = useCallback(async () => {
     const bizParam = activeBusinessId ? `&business_id=${encodeURIComponent(activeBusinessId)}` : '';
     const [postsRes, accRes] = await Promise.all([
-      fetch(`/api/posts?status=${activeTab}${bizParam}`),
+      activeTab === 'logs'
+        ? fetch('/api/publishing-logs')
+        : fetch(`/api/posts?status=${activeTab}${bizParam}`),
       fetch('/api/social/connect'),
     ]);
     const pData = await postsRes.json();
     const aData = await accRes.json();
-    if (pData.success) setPosts(pData.posts || []);
+    if (pData.success) {
+      if (activeTab === 'logs') setLogs(pData.logs || []);
+      else setPosts(pData.posts || []);
+    }
     if (aData.success) {
       setAccounts(
         (aData.accounts || []).filter((a: SocialAccount) => a.status === 'connected')
@@ -213,6 +233,45 @@ export default function ApprovalsPage() {
     }
   }
 
+  async function handlePublishNow(postId: string) {
+    const accountIds = selectedAccounts[postId] || [];
+    if (accountIds.length === 0) {
+      setError('Select at least one target social account to publish now.');
+      return;
+    }
+    setBusyId(postId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/posts/${postId}/publish-now`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ social_account_ids: accountIds }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error?.message || 'Publish failed');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Publish failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDelete(postId: string) {
+    setBusyId(postId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/posts/${postId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error?.message || 'Delete failed');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   function toggleAccount(postId: string, accountId: string) {
     setSelectedAccounts((prev) => {
       const current = prev[postId] || [];
@@ -264,6 +323,56 @@ export default function ApprovalsPage() {
         </div>
       )}
 
+      {activeTab === 'logs' ? (
+        <div className="card-elevated mt-6 overflow-x-auto p-6">
+          <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <History className="h-4 w-4 text-indigo-600" />
+            Publishing Audit Trail
+          </h2>
+          {logs.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">No publishing attempts recorded yet.</p>
+          ) : (
+            <table className="mt-4 w-full text-left text-xs">
+              <thead className="border-b border-slate-100 text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4 font-semibold">Post Topic</th>
+                  <th className="py-2 pr-4 font-semibold">Platform</th>
+                  <th className="py-2 pr-4 font-semibold">Status</th>
+                  <th className="py-2 pr-4 font-semibold">External ID / Error</th>
+                  <th className="py-2 font-semibold">Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {logs.map((log) => (
+                  <tr key={log.id}>
+                    <td className="py-2.5 pr-4 font-medium text-slate-900">
+                      {log.post_topic || 'Post'}
+                    </td>
+                    <td className="py-2.5 pr-4 capitalize text-slate-700">{log.platform || '—'}</td>
+                    <td className="py-2.5 pr-4">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          log.status === 'published'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {log.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-4 text-slate-600">
+                      {log.external_post_id || log.last_error || '—'}
+                    </td>
+                    <td className="py-2.5 text-slate-500">
+                      {new Date(log.published_at || log.created_at).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      ) : (
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         {posts.length === 0 ? (
           <div className="col-span-full rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">
@@ -466,6 +575,16 @@ export default function ApprovalsPage() {
                         )}
                         Approve{scheduleMap[post.id] ? ' & Schedule' : ''}
                       </button>
+                      {(selectedAccounts[post.id] || []).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handlePublishNow(post.id)}
+                          disabled={busyId === post.id}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
+                        >
+                          <Send className="h-3.5 w-3.5" /> Publish Now
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleReject(post.id)}
@@ -473,6 +592,15 @@ export default function ApprovalsPage() {
                         className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
                       >
                         <X className="h-3.5 w-3.5" /> Reject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(post.id)}
+                        disabled={busyId === post.id}
+                        className="inline-flex items-center rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 hover:text-rose-600 disabled:opacity-60"
+                        title="Delete post"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
@@ -485,19 +613,29 @@ export default function ApprovalsPage() {
                         Error: {(post as ContentPost & { last_error?: string | null }).last_error}
                       </p>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleRetry(post.id)}
-                      disabled={busyId === post.id}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
-                    >
-                      {busyId === post.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      )}
-                      Retry Publish
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleRetry(post.id)}
+                        disabled={busyId === post.id}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-60"
+                      >
+                        {busyId === post.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        )}
+                        Retry Publish
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(post.id)}
+                        disabled={busyId === post.id}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -505,6 +643,7 @@ export default function ApprovalsPage() {
           })
         )}
       </div>
+      )}
     </AppShell>
   );
 }

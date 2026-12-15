@@ -20,6 +20,15 @@ interface UsageRow {
   created_at: string;
 }
 
+interface QuotaUsage {
+  plan: string;
+  businesses_used: number;
+  businesses_limit: number;
+  monthly_posts_used: number;
+  monthly_posts_limit: number;
+  video_enabled: boolean;
+}
+
 declare global {
   interface Window {
     Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
@@ -41,6 +50,7 @@ function loadRazorpayScript(): Promise<boolean> {
 export default function BillingPage() {
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [usage, setUsage] = useState<UsageRow[]>([]);
+  const [quota, setQuota] = useState<QuotaUsage | null>(null);
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +61,7 @@ export default function BillingPage() {
     if (d.success) {
       setSubscription(d.subscription);
       setUsage(d.usage || []);
+      setQuota(d.quota_usage || null);
     }
   }
 
@@ -144,6 +155,55 @@ export default function BillingPage() {
       {error && (
         <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           {error}
+        </div>
+      )}
+
+      {quota && (
+        <div className="card-elevated mt-6 grid gap-4 p-5 sm:grid-cols-3">
+          <div>
+            <div className="flex justify-between text-xs font-semibold text-slate-700">
+              <span>Business Profiles</span>
+              <span>
+                {quota.businesses_used} / {quota.businesses_limit}
+              </span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-indigo-600"
+                style={{
+                  width: `${Math.min(100, (quota.businesses_used / Math.max(1, quota.businesses_limit)) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
+          <div>
+            <div className="flex justify-between text-xs font-semibold text-slate-700">
+              <span>AI Posts This Month</span>
+              <span>
+                {quota.monthly_posts_used} / {quota.monthly_posts_limit}
+              </span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-emerald-500"
+                style={{
+                  width: `${Math.min(100, (quota.monthly_posts_used / Math.max(1, quota.monthly_posts_limit)) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs">
+            <span className="font-semibold text-slate-700">9:16 Video Reels</span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 font-bold ${
+                quota.video_enabled
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {quota.video_enabled ? 'Enabled' : 'Pro+ Required'}
+            </span>
+          </div>
         </div>
       )}
 
