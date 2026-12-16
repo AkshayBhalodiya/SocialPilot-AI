@@ -1,3 +1,4 @@
+import dns from 'dns';
 import { Collection, Db, MongoClient } from 'mongodb';
 
 const globalForMongo = globalThis as unknown as {
@@ -16,11 +17,24 @@ function getMongoUri(): string {
 
 export async function getDb(): Promise<Db> {
   if (!globalForMongo.mongoPromise) {
-    const client = new MongoClient(getMongoUri(), {
+    const uri = getMongoUri();
+    if (uri.startsWith('mongodb+srv://')) {
+      try {
+        dns.setServers(['8.8.8.8', '1.1.1.1']);
+      } catch {
+        // Ignore if environment disallows overriding DNS servers
+      }
+    }
+    const client = new MongoClient(uri, {
       maxPoolSize: 10,
+      serverSelectionTimeoutMS: 8000,
     });
     globalForMongo.mongoClient = client;
-    globalForMongo.mongoPromise = client.connect();
+    globalForMongo.mongoPromise = client.connect().catch((err) => {
+      globalForMongo.mongoPromise = undefined;
+      globalForMongo.mongoClient = undefined;
+      throw err;
+    });
   }
 
   const client = await globalForMongo.mongoPromise;
