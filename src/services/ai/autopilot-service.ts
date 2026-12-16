@@ -34,7 +34,7 @@ export async function getOrCreateAutopilotConfig(userId: string): Promise<Autopi
     platforms: ['instagram', 'facebook'],
     formats: ['image', 'carousel', 'reel'],
     generate_image: true,
-    auto_publish_without_manual_approval: true,
+    auto_publish_without_manual_approval: false,
     last_run_at: null,
     total_autopilot_posts: 0,
     updated_at: new Date().toISOString(),

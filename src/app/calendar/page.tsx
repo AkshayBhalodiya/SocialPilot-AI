@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import {
   CalendarDays,
@@ -14,6 +15,7 @@ import { AppShell } from '@/components/dashboard/AppShell';
 
 interface CalendarEvent {
   id: string;
+  kind?: 'scheduled' | 'unscheduled';
   scheduled_at: string;
   timezone: string;
   status: string;
@@ -204,20 +206,37 @@ export default function CalendarPage() {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}{' '}
-                          • {ev.social_account?.platform}
+                          • {ev.social_account?.platform || ev.post?.platforms?.join(', ') || 'Multi-platform'}
                         </p>
                         <div className="mt-1.5 flex items-center justify-between">
-                          <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700 capitalize">
-                            {ev.status}
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold capitalize ${
+                              ev.status === 'pending_approval'
+                                ? 'bg-amber-100 text-amber-800'
+                                : ev.status === 'completed'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-white text-slate-700'
+                            }`}
+                          >
+                            {ev.status.replace('_', ' ')}
                           </span>
-                          {(ev.status === 'pending' || ev.status === 'paused') && (
-                            <button
-                              type="button"
-                              onClick={() => togglePause(ev.id, ev.status)}
-                              className="text-[10px] font-semibold text-indigo-600 hover:underline"
+                          {ev.kind === 'unscheduled' ? (
+                            <Link
+                              href="/approvals"
+                              className="text-[10px] font-bold text-indigo-600 hover:underline"
                             >
-                              {ev.status === 'paused' ? 'Resume' : 'Pause'}
-                            </button>
+                              Review →
+                            </Link>
+                          ) : (
+                            (ev.status === 'pending' || ev.status === 'paused') && (
+                              <button
+                                type="button"
+                                onClick={() => togglePause(ev.id, ev.status)}
+                                className="text-[10px] font-semibold text-indigo-600 hover:underline"
+                              >
+                                {ev.status === 'paused' ? 'Resume' : 'Pause'}
+                              </button>
+                            )
                           )}
                         </div>
                       </div>
@@ -258,25 +277,40 @@ export default function CalendarPage() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 capitalize">
-                      {ev.status}
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${
+                        ev.status === 'pending_approval'
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {ev.status.replace('_', ' ')}
                     </span>
-                    {(ev.status === 'pending' || ev.status === 'paused') && (
-                      <button
-                        type="button"
-                        onClick={() => togglePause(ev.id, ev.status)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    {ev.kind === 'unscheduled' ? (
+                      <Link
+                        href="/approvals"
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
                       >
-                        {ev.status === 'paused' ? (
-                          <>
-                            <Play className="h-3.5 w-3.5" /> Resume
-                          </>
-                        ) : (
-                          <>
-                            <Pause className="h-3.5 w-3.5" /> Pause
-                          </>
-                        )}
-                      </button>
+                        Review &amp; Approve
+                      </Link>
+                    ) : (
+                      (ev.status === 'pending' || ev.status === 'paused') && (
+                        <button
+                          type="button"
+                          onClick={() => togglePause(ev.id, ev.status)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          {ev.status === 'paused' ? (
+                            <>
+                              <Play className="h-3.5 w-3.5" /> Resume
+                            </>
+                          ) : (
+                            <>
+                              <Pause className="h-3.5 w-3.5" /> Pause
+                            </>
+                          )}
+                        </button>
+                      )
                     )}
                   </div>
                 </div>

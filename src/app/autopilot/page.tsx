@@ -159,8 +159,8 @@ export default function AutopilotPage() {
       {message && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           <span>{message}</span>
-          <Link href="/calendar" className="inline-flex items-center gap-1 font-bold underline">
-            View Schedule <ArrowRight className="h-3.5 w-3.5" />
+          <Link href="/approvals" className="inline-flex items-center gap-1 font-bold underline">
+            Review in Approval Center <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       )}

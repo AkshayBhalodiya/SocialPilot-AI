@@ -42,11 +42,14 @@ export async function GET(request: NextRequest) {
     const accountsCol = await getCollection<SocialAccount>('social_accounts');
     const accounts = await accountsCol.find({ user_id: user.id }).toArray();
 
-    const events = schedules.map((s) => {
+    const scheduledPostIds = new Set(schedules.map((s) => s.post_id));
+
+    const scheduledEvents = schedules.map((s) => {
       const post = userPosts.find((p) => p.id === s.post_id);
       const account = accounts.find((a) => a.id === s.social_account_id);
       return {
         id: s.id,
+        kind: 'scheduled' as const,
         scheduled_at: s.scheduled_at,
         timezone: s.timezone,
         status: s.status,
@@ -69,6 +72,34 @@ export async function GET(request: NextRequest) {
           : null,
       };
     });
+
+    // Also include pending_approval & approved posts so the Calendar reflects the full pipeline
+    const unscheduledPipelineEvents = userPosts
+      .filter(
+        (p) =>
+          !scheduledPostIds.has(p.id) &&
+          (p.status === 'pending_approval' || p.status === 'approved')
+      )
+      .map((p) => ({
+        id: `post-${p.id}`,
+        kind: 'unscheduled' as const,
+        scheduled_at: p.created_at,
+        timezone: 'Asia/Kolkata',
+        status: p.status,
+        post: {
+          id: p.id,
+          topic: p.topic,
+          headline: p.headline,
+          content_type: p.content_type,
+          status: p.status,
+          platforms: p.platforms,
+        },
+        social_account: null,
+      }));
+
+    const events = [...scheduledEvents, ...unscheduledPipelineEvents].sort(
+      (a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime()
+    );
 
     return jsonSuccess({ events });
   } catch (err) {

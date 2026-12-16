@@ -7,7 +7,6 @@ import {
   BarChart3,
   Briefcase,
   CalendarDays,
-  CalendarHeart,
   CheckCircle2,
   CreditCard,
   LayoutDashboard,
@@ -18,7 +17,6 @@ import {
   Settings,
   Share2,
   Sparkles,
-  Swords,
   Wand2,
   X,
   Zap,
@@ -29,26 +27,24 @@ const NAV_GROUPS = [
     title: 'Overview',
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { href: '/social-accounts', label: 'Social Accounts', icon: Share2 },
       { href: '/autopilot', label: 'Daily Autopilot', icon: Zap },
-      { href: '/business', label: 'Business Profile', icon: Briefcase },
     ],
   },
   {
-    title: 'AI & Content',
+    title: 'Content & Approval',
     items: [
-      { href: '/research', label: 'AI Research', icon: Search },
-      { href: '/competitors', label: 'Competitors', icon: Swords },
-      { href: '/festivals', label: 'Festivals', icon: CalendarHeart },
       { href: '/content-studio', label: 'Content Studio', icon: Wand2 },
       { href: '/approvals', label: 'Approval Center', icon: CheckCircle2 },
+      { href: '/calendar', label: 'Content Calendar', icon: CalendarDays },
     ],
   },
   {
-    title: 'Publishing',
+    title: 'Insights & Setup',
     items: [
-      { href: '/calendar', label: 'Content Calendar', icon: CalendarDays },
-      { href: '/social-accounts', label: 'Social Accounts', icon: Share2 },
+      { href: '/research', label: 'AI Research', icon: Search },
       { href: '/analytics', label: 'Analytics', icon: BarChart3 },
+      { href: '/business', label: 'Business Profile', icon: Briefcase },
     ],
   },
   {
