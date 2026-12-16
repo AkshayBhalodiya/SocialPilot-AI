@@ -28,6 +28,7 @@ export async function GET() {
       db_latency_ms: dbLatencyMs,
       integrations: {
         mongodb: Boolean(process.env.MONGODB_URI),
+        gemini: Boolean(process.env.GEMINI_API_KEY),
         openai: Boolean(process.env.OPENAI_API_KEY),
         search: Boolean(process.env.SEARCH_API_KEY),
         meta: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),

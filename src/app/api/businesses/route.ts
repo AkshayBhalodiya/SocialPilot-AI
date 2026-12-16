@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedUser } from '@/lib/auth/session';
 import { getCollection } from '@/lib/db/mongodb';
+import { hasAiProviderConfigured } from '@/lib/openai/client';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { checkPlanAllowance } from '@/lib/security/subscription-guard';
 import { analyzeBusinessProfile } from '@/services/ai/business-agent';
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
     const parsed = createBusinessSchema.parse(body);
 
     let brandProfile = null;
-    if (parsed.run_ai_profile && process.env.OPENAI_API_KEY) {
+    if (parsed.run_ai_profile && hasAiProviderConfigured()) {
       try {
         const aiResult = await analyzeBusinessProfile({
           name: parsed.name,

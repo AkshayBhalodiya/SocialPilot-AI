@@ -7,6 +7,7 @@ import {
   fetchConnectedMetaAccounts,
   fetchMetaProfileDetails,
 } from '@/lib/meta/client';
+import { hasAiProviderConfigured } from '@/lib/openai/client';
 import { encryptToken, verifyOAuthState } from '@/lib/security/encryption';
 import { analyzeSocialProfile } from '@/services/ai/profile-audit-agent';
 import { Business, SocialAccount } from '@/types/database';
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
       // Automatically run Profile Audit & Topic Suggestions when linking
       let profileAudit = null;
       let lastAuditedAt = null;
-      if (process.env.OPENAI_API_KEY) {
+      if (hasAiProviderConfigured()) {
         try {
           const snapshot = await fetchMetaProfileDetails(
             acc.platform,

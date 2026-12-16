@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedUser } from '@/lib/auth/session';
 import { getCollection } from '@/lib/db/mongodb';
+import { hasAiProviderConfigured } from '@/lib/openai/client';
 import { handleApiError, jsonError, jsonSuccess } from '@/lib/security/api-response';
 import { analyzeBusinessProfile } from '@/services/ai/business-agent';
 import { Business } from '@/types/database';
@@ -57,7 +58,7 @@ export async function PATCH(
     const { reanalyze_ai, ...fields } = parsed;
     let brandProfile = existing.brand_profile;
 
-    if (reanalyze_ai && process.env.OPENAI_API_KEY) {
+    if (reanalyze_ai && hasAiProviderConfigured()) {
       try {
         const aiRes = await analyzeBusinessProfile({
           name: fields.name ?? existing.name,

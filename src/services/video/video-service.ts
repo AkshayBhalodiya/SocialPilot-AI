@@ -14,7 +14,10 @@ const execFileAsync = promisify(execFile);
 /**
  * Generates an MP3 voiceover buffer via OpenAI TTS (tts-1) if enabled.
  */
-async function generateVoiceoverMp3(text: string): Promise<Buffer> {
+async function generateVoiceoverMp3(text: string): Promise<Buffer | null> {
+  if (!process.env.OPENAI_API_KEY) {
+    return null;
+  }
   const client = getOpenAIClient();
   const mp3 = await client.audio.speech.create({
     model: 'tts-1',
@@ -163,24 +166,26 @@ export async function renderAndStoreReelVideo(params: {
 
       if (narration.trim().length > 0) {
         const audioBuf = await generateVoiceoverMp3(narration);
-        const audioPath = path.join(workDir, 'voiceover.mp3');
-        await fs.writeFile(audioPath, audioBuf);
+        if (audioBuf) {
+          const audioPath = path.join(workDir, 'voiceover.mp3');
+          await fs.writeFile(audioPath, audioBuf);
 
-        const voicedPath = path.join(workDir, 'voiced_reel.mp4');
-        await execFileAsync(ffmpegBin, [
-          '-y',
-          '-i',
-          finalPath,
-          '-i',
-          audioPath,
-          '-c:v',
-          'copy',
-          '-c:a',
-          'aac',
-          '-shortest',
-          voicedPath,
-        ]);
-        finalPath = voicedPath;
+          const voicedPath = path.join(workDir, 'voiced_reel.mp4');
+          await execFileAsync(ffmpegBin, [
+            '-y',
+            '-i',
+            finalPath,
+            '-i',
+            audioPath,
+            '-c:v',
+            'copy',
+            '-c:a',
+            'aac',
+            '-shortest',
+            voicedPath,
+          ]);
+          finalPath = voicedPath;
+        }
       }
     }
 
